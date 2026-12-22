@@ -96,6 +96,8 @@ These checks reduce risk but are not a full sandbox. TD approval stays required 
 ## Safety rules
 - Preview is always the first run.
 - A test run duplicates the timeline first, confirms that the duplicate is the current timeline, and stops if either step fails.
+- A test run (step 8) refuses any script that opens, closes, creates, imports, restores or deletes a project, or switches database or timeline.
+- Before each change, a test run confirms that the project and the duplicated timeline are still the current ones, and stops if not.
 - A timeline copy does not protect the Media Pool. Block test runs of scripts that change bins, clips or project settings; those need a duplicate project.
 - Footage and network volumes are read only.
 - Log who ran what, when, on which project, and the result.
