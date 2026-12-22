@@ -102,6 +102,11 @@ These checks reduce risk but are not a full sandbox. TD approval stays required 
 - Footage and network volumes are read only.
 - Log who ran what, when, on which project, and the result.
 
+## Preview (step 5)
+- The tool writes the preview itself, from the real function calls that the script would make and their real values: function, object, and arguments such as the track number, the name or the color.
+- It never relies on the script's own messages. They can be wrong: a script can say "video track 2" and change track 1.
+- Calls that cut, delete or disable something are highlighted.
+
 ## Roles
 | Role | Can do |
 |---|---|
@@ -121,7 +126,7 @@ For now, use a simple role switch in development. Keep identity in one module so
 2. API indexer and search, with tests
 3. Checker, with tests using good and bad scripts
 4. Model connection and correction loop, with the style limits and one good example script given to the model
-5. Preview in Resolve on a throwaway project
+5. Preview in Resolve on a throwaway project, written by the tool from the real calls (see "Preview")
 6. Assistant page
 7. TD inbox and library
 8. Test run on a duplicated timeline
