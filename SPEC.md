@@ -149,7 +149,11 @@ Not part of the 8 steps. Do not build it before it is asked for.
 - **Fill in the values of an approved script.** A library script keeps its values (track number, color, names) as simple named lines at the top. Later, assistants fill in these values in a small form, so one approved script works for any track or color. Each new set of values still needs its own check and preview.
 - **Central server, with a helper on each station.** The server holds the logins, requests, inbox, library and model. A small helper on each station talks to Resolve.
   - The TD registers each station once.
-  - The helper only accepts approved work from that server.
+  - The helper only accepts jobs from the registered server, for a signed-in user:
+    - Preview: any script that passed the checker. It never changes Resolve.
+    - Test run: any script that passed the checker, only on a duplicated timeline, just after a new preview.
+    - Real run: only the current approved version from the library, just after a new preview.
+  - The helper runs the checker again itself before each job, and refuses anything else.
   - Never use Resolve's "Network" scripting setting.
 - **A menu item in Resolve** that opens the page. It does not list or run the scripts themselves.
 - **A dark interface** in the style of editing software. All colors and sizes are in one file, shared with the main web UI.
