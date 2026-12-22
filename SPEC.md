@@ -26,7 +26,9 @@ A local model invents Resolve functions when it works from memory. So it must al
 ## Flow
 1. The assistant types a request.
 2. The tool finds the relevant API functions, notes and approved scripts.
-3. The model writes a script.
+3. The model writes a script. With each request it receives the checker's style limits and one good example script, so that it does not waste its 3 attempts on rules it was never told.
+   - The example must itself pass the checker; a test confirms it.
+   - The style limits are kept in one place, so that the model and the checker never disagree.
 4. The checks run. On failure, the errors go back to the model, 3 attempts at most.
 5. If it still fails, show a clear message and let the assistant send the request to the TD without a script.
 6. Preview lists what would change, and changes nothing.
@@ -56,10 +58,38 @@ A script is refused if:
 - it uses a deprecated function or an old call style. These are never given to the model, and the refusal message names the current replacement when one is known;
   - only exception: `Project.SetSetting('superScale', 2, sharpnessValue, noiseReductionValue)`, exactly in this 4-argument form, because Resolve's README says it is not deprecated and has no replacement. Every other `Project.SetSetting` call is refused. This applies to `Project.SetSetting` only: `SetSetting` on any other object follows its own status in the index;
 - it has no `DRY_RUN` option, or `DRY_RUN` is not on by default;
-- it imports anything outside a short allowed list;
-- it deletes, moves, renames or writes media files;
-- it uses the network, runs shell commands, or uses `eval` or `exec`;
-- it changes something without checking that the project, timeline or clip exists.
+  - the script must have exactly one line `DRY_RUN = True`, outside any function, and never change it;
+  - every Resolve call that changes something must be reachable only when `DRY_RUN` is off;
+- it imports anything outside this list: `DaVinciResolveScript`, `math`, `re`, `datetime`, `time`, and `sys` for `sys.exit` only. Only approved functions of each module are accepted;
+- it deletes, moves, renames or writes media files. This includes `open` and the Resolve functions that write media themselves: `StartCloneMedia`, `UpdateSidecar`, `RemoveMotionBlur` and `GenerateSpeech`;
+- it loads or imports a render preset, adds a render job or starts a render: `LoadRenderPreset`, `ImportRenderPreset`, `AddRenderJob`, `StartRendering`, `RenderWithQuickExport` and `RenderPhotosWithQuickExport`. The assistant does these by hand in Resolve;
+- it changes a project or timeline setting that chooses a folder or path, such as the cache, stills or project media location. Other settings stay allowed;
+  - the name of each setting must be written directly in the script, otherwise the script is refused;
+  - a setting that is not on the reviewed list, or that may be a path, is refused. The README lists them;
+  - presets that can change these folders without naming them are refused: `SetProjectSettingsPreset`, `ImportProjectSettingsPreset`, `LoadUserPreferencesPreset` and `ImportUserPreferencesPreset`;
+  - `CreateProject` is refused if it is given a media folder;
+- it calls a Resolve function that writes a file to a path chosen by the script (EDL, XML, AAF, LUT, stills, metadata, presets, projects and similar), so a script can never overwrite footage;
+  - this covers every function whose name starts with `Export`, `ArchiveProject` (which can also copy source media) and `EncryptDCTL`;
+  - it also covers `SetRenderSettings` and `SetPhotoRenderSettings`, which choose the folder of a later render;
+  - a function that takes a path and has not been reviewed is refused, so a Resolve update cannot open a gap;
+  - the full list is in the README. Exports may be allowed later, through a safe output folder;
+- it uses the network, runs shell commands, or uses `eval` or `exec`. This includes the cloud project functions (`LoadCloudProject`, `CreateCloudProject`, `ImportCloudProject`, `RestoreCloudProject`) and `InstallExtrasPackage`;
+- it changes something without checking that the project, timeline or clip exists;
+- it calls a function on an object that does not have it, or on an object that the checker cannot determine;
+- it can hide a call, for example with `getattr`, `__import__`, or a function name built from text;
+- it uses Python that the checker cannot follow (see "Style limits").
+
+The script is never run by the checker. Each refusal gives the line number, the reason and how to fix it, in French and English.
+
+### Style limits
+The checker only accepts simple Python:
+- no classes, `with`, `global`, functions inside functions, or functions that call themselves;
+- no `lambda`, except as the `key` of a sort;
+- arguments of Resolve functions given by position, not by name;
+- an object is put in a variable and tested (`if not timeline: sys.exit(...)`) before it is changed; `assert` does not count;
+- a variable holds one type of object;
+- the names of settings are written directly in a dict given to `SetSettings`;
+- no calls on Fusion compositions, because the documentation lists no functions for them.
 
 These checks reduce risk but are not a full sandbox. TD approval stays required for shared scripts.
 
@@ -88,7 +118,7 @@ For now, use a simple role switch in development. Keep identity in one module so
 1. Project skeleton, config and README
 2. API indexer and search, with tests
 3. Checker, with tests using good and bad scripts
-4. Model connection and correction loop
+4. Model connection and correction loop, with the style limits and one good example script given to the model
 5. Preview in Resolve on a throwaway project
 6. Assistant page
 7. TD inbox and library

@@ -4,9 +4,9 @@ Describe a DaVinci Resolve task in plain French or English. The tool drafts a
 Python script, checks it, previews it, and sends it to a technical director for
 approval. Everything runs locally. See [SPEC.md](SPEC.md) for the full design.
 
-**Status: step 2 of 8.** The app shows whether its configuration is complete, and
-indexes and searches the Resolve API documentation. It does not write or check
-scripts, or talk to Resolve, yet.
+**Status: step 3 of 8.** The app shows whether its configuration is complete, indexes
+and searches the Resolve API documentation, and checks scripts from the command line. It
+does not write scripts, or talk to Resolve, yet.
 
 ## Requirements
 
@@ -66,6 +66,92 @@ index then carries a warning.
 
 Never commit Blackmagic's files, the index or the report. Git ignores them by name.
 
+## Checker
+
+```bash
+python3 -m script_assistant check my_script.py
+```
+
+The script is read, never run. Each refusal gives the line, the reason and a fix, in
+French and English. The command ends with an error code if a script is refused.
+
+The checker follows each variable to know which Resolve object it holds, so a function
+must belong to the object it is called on. Whatever it cannot follow is refused. Its
+lists (allowed imports, functions that write media, replacements of old functions) are
+in `script_assistant/checker_rules.py`.
+
+It accepts a limited Python: no classes, lambdas (except as a sort key), `with`,
+functions inside functions, or named arguments to Resolve functions. Every change must
+be under `if not DRY_RUN:`, and the object tested first.
+
+**An accepted script can still be wrong or harmful.** The checker does not know:
+
+- whether the script does what was asked, or changes the right clips;
+- whether values are valid: names, colors, frame numbers, values of settings, dict keys;
+- which folders a project uses, if the script opens, imports or restores another project:
+  that project keeps its own settings;
+- whether an object that was tested still exists after it is deleted;
+- whether a loop ends, or how long the script takes;
+- whether Resolve behaves as its documentation says;
+- whether a test is about the right thing: it only sees that the object was tested.
+
+TD approval stays required.
+
+### Functions that write to a chosen path
+
+These are always refused, because a script could give them the path of a camera file.
+`SetRenderSettings` and `SetPhotoRenderSettings` write nothing themselves, but choose the
+folder of a later render. Exports may be allowed later, through a safe output folder.
+
+| Object | Functions |
+|---|---|
+| `Resolve` | `ExportLayoutPreset`, `ExportRenderPreset`, `ExportBurnInPreset`, `ExportKeyboardPreset`, `ExportUserPreferencesPreset`, `EncryptDCTL` |
+| `ProjectManager` | `ExportProject`, `ArchiveProject` |
+| `Project` | `ExportProjectSettingsPreset`, `ExportCurrentFrameAsStill`, `SetRenderSettings`, `SetPhotoRenderSettings` |
+| `MediaPool` | `ExportMetadata` |
+| `MediaPoolItem` | `ExportFrame`, `ExportThumbnails` |
+| `Timeline` | `Export`, `ExportFrame`, `ExportThumbnails` |
+| `TimelineItem` | `ExportFrame`, `ExportThumbnails`, `ExportFusionComp`, `ExportLUT` |
+| `Folder` | `Export` |
+| `GalleryStillAlbum` | `ExportStills` |
+| `PhotoAlbum` | `ExportThumbnails` |
+| `PhotoAlbumItem` | `ExportFrame`, `ExportFusionComp`, `ExportLUT` |
+
+This is the list for Resolve 21.2.1. Any function whose name starts with `Export` is
+refused, and so is any new function that takes a path, until it is reviewed and added to
+`READS_PATH` in `script_assistant/checker_rules.py`. A test compares this table with the
+index.
+
+### Renders
+
+Renders are prepared and started by hand in Resolve. Always refused: `LoadRenderPreset`,
+`ImportRenderPreset`, `AddRenderJob`, `StartRendering`, `RenderWithQuickExport` and
+`RenderPhotosWithQuickExport`.
+
+### Project and timeline settings
+
+`SetSettings` is accepted if the name of every setting is written directly in the script,
+in a dict, and is in the reviewed list. These are refused:
+
+| Setting | Why |
+|---|---|
+| `perfCacheClipsLocation` | Cache folder |
+| `colorGalleryStillsLocation` | Stills folder |
+| `projectMediaLocation` | Project media folder |
+| `cloudProjectMediaLocation` | Cloud project media folder |
+| `colorGalleryStillsNamingPattern` | Unclear: the documentation does not say if it can contain a folder |
+| `colorGalleryStillsNamingCustomPattern` | Unclear, same reason |
+
+Any name that is not in the reviewed list is refused too. That includes a capture folder:
+Resolve 21.2.1 documents no setting for it.
+
+Also refused, because they can change these folders without naming a setting:
+`SetProjectSettingsPreset`, `ImportProjectSettingsPreset`, `LoadUserPreferencesPreset`,
+`ImportUserPreferencesPreset`, and `CreateProject` with a media folder.
+
+If a Resolve update adds a setting, a test fails until it is reviewed and put in a list in
+`script_assistant/checker_rules.py`.
+
 ## Test
 
 ```bash
@@ -76,6 +162,7 @@ python3 -m unittest
 
 | Path | Contents |
 |---|---|
-| `script_assistant/` | The app: config, server, API index and search, interface text, web page |
+| `script_assistant/` | The app: config, server, API index and search, checker, interface text, web page |
 | `notes/` | One short Markdown file per technical note; copy `TEMPLATE.md` |
 | `tests/` | Automated tests |
+| `tests/scripts/` | Good and bad scripts for the checker. They are never run. |
