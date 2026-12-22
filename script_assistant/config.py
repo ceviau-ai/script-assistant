@@ -1,0 +1,85 @@
+"""Load and validate the local config file."""
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+CONFIG_PATH = PROJECT_ROOT / "config.json"
+LANGUAGES = ("fr", "en")
+
+
+class ConfigError(Exception):
+    """The config file is missing or invalid. The message is shown to the user."""
+
+
+@dataclass(frozen=True)
+class Config:
+    host: str
+    port: int
+    language: str
+    data_dir: Path
+    notes_dir: Path
+    resolve_docs_path: Optional[Path]  # None until set
+    ollama_url: str
+    ollama_model: str  # empty until set
+
+
+KEYS = tuple(Config.__dataclass_fields__)
+MAY_BE_EMPTY = ("resolve_docs_path", "ollama_model")
+
+
+def load_config(path=CONFIG_PATH):
+    """Read the config. Relative paths are resolved from the config's folder."""
+    path = Path(path)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise ConfigError(
+            f"{path.name} not found. Copy config.example.json to {path.name} and edit it."
+        ) from None
+    except (OSError, ValueError) as error:
+        raise ConfigError(f"{path.name} cannot be read: {error}") from None
+
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path.name} must contain a JSON object.")
+
+    missing = [key for key in KEYS if key not in raw]
+    unknown = [key for key in raw if key not in KEYS]
+    if missing:
+        raise ConfigError(f"Missing settings: {', '.join(missing)}")
+    if unknown:
+        raise ConfigError(f"Unknown settings: {', '.join(unknown)}")
+
+    port = raw["port"]
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ConfigError("port must be a whole number from 1 to 65535.")
+
+    for key in KEYS:
+        if key == "port":
+            continue
+        if not isinstance(raw[key], str):
+            raise ConfigError(f"{key} must be text.")
+        if not raw[key].strip() and key not in MAY_BE_EMPTY:
+            raise ConfigError(f"{key} must not be empty.")
+
+    if raw["language"] not in LANGUAGES:
+        raise ConfigError(f"language must be one of: {', '.join(LANGUAGES)}")
+    if not raw["ollama_url"].startswith(("http://", "https://")):
+        raise ConfigError("ollama_url must start with http:// or https://")
+
+    def resolve(value):
+        return (path.resolve().parent / Path(value).expanduser()).resolve()
+
+    docs = raw["resolve_docs_path"].strip()
+    return Config(
+        host=raw["host"],
+        port=port,
+        language=raw["language"],
+        data_dir=resolve(raw["data_dir"]),
+        notes_dir=resolve(raw["notes_dir"]),
+        resolve_docs_path=resolve(docs) if docs else None,
+        ollama_url=raw["ollama_url"].rstrip("/"),
+        ollama_model=raw["ollama_model"].strip(),
+    )

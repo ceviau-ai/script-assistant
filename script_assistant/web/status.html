@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="$lang">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Script Assistant</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; vertical-align: top; padding: .5rem; border-bottom: 1px solid #8886; }
+  td { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<nav><a href="/?lang=fr" lang="fr">Français</a> · <a href="/?lang=en" lang="en">English</a></nav>
+<h1>Script Assistant</h1>
+<p>$intro</p>
+<table>
+<thead><tr><th>$setting</th><th>$state</th><th>$detail</th></tr></thead>
+<tbody>
+$rows
+</tbody>
+</table>
+</body>
+</html>

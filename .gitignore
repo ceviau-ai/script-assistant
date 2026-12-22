@@ -1,0 +1,10 @@
+# Local settings: paths and machine-specific values stay out of Git
+/config.json
+
+# Local database and Resolve API index
+/data/
+
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

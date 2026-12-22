@@ -1,0 +1,10 @@
+{
+  "host": "127.0.0.1",
+  "port": 8765,
+  "language": "fr",
+  "data_dir": "data",
+  "notes_dir": "notes",
+  "resolve_docs_path": "",
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_model": ""
+}
