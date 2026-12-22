@@ -279,15 +279,19 @@ prove that the comparison sees a change.
 
 On 2026-12-22, with Resolve 21.2.1, in a small throwaway project with two timelines:
 
-- The five wrong scripts were previewed. No change was sent, and the 255 values that were
-  compared stayed the same: timelines, tracks, clips, bins, markers, flags, settings, current
-  timeline, page and playhead.
-- A person can see the mistake of each script in its preview, by comparing it with the request.
+- Nine scripts were previewed: the five wrong scripts of the evaluation, and the four of
+  `--more`. Those four create a bin, rename the timeline, delete clips, disable a track, add
+  flags, move the playhead, change page and switch timeline.
+- After each preview, no change was sent, and the 255 values that were compared stayed the
+  same: timelines, tracks, clips, bins, markers, flags, settings, current timeline, page and
+  playhead.
+- A person can see the mistake of each wrong script in its preview, by comparing it with the
+  request.
 - The control added one marker for real. The comparison saw that marker and nothing else.
 
 Not tested in Resolve, only with a fake Resolve:
 
-- the scripts of `--more`, and any other script;
+- any other script, and the other functions that change something;
 - most of the functions on the read-only list. That they change nothing comes from Resolve's
   documentation;
 - the time limit, a large project, drop frame timecode, and photo albums;
