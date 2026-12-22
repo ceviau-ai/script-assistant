@@ -1,0 +1,286 @@
+"""Present a preview as text. It uses the recorded calls, never the script's messages."""
+
+import re
+import textwrap
+
+from .preview_rules import danger
+from .preview_text import (
+    CURRENT, DANGER, FAILED, OBJECTS, STOPPED, TEXT, UNCERTAIN,
+)
+
+SHOWN = 20  # objects listed for one change; highlighted changes always list all of them
+WIDTH = 96
+
+
+def make_report(preview, index, language, everything=False):
+    text = TEXT[language]
+    lines = [f"=== {text['title']} ===", ""]
+    if preview.sent_changes:
+        lines[0] = f"!!! {text['sent_change']} !!!"
+    lines += _header(preview, text)
+    if preview.incomplete:
+        lines += ["", "!" * WIDTH, f"!!  {text['incomplete']}"]
+        lines += [part for reason in _reasons(preview, language)
+                  for part in _wrap(reason, "!!  - ", "!!    ")]
+        lines += ["!" * WIDTH]
+    lines += ["", text["request"], *_wrap(preview.request, "  ")]
+    if preview.failed or preview.refusals:
+        return "\n".join(lines)
+
+    lines += ["", _title(preview, text)]
+    if not preview.changes:
+        lines += _wrap(text["nothing_so_far" if preview.incomplete else "nothing"], "  ")
+    for group in _groups(preview.changes, index, language):
+        lines += _show_group(group, preview, index, language, everything)
+    if preview.changes:
+        lines += ["", *_wrap(text["assumed"], "  ")]
+    if preview.exit:
+        lines += ["", *_wrap(text["exit"].format(**preview.exit), "  ")]
+    if preview.said:
+        lines += ["", text["says"], *(f"  | {line}" for said in preview.said
+                                      for line in said.splitlines() or [""])]
+    ended = preview.finished or preview.stop
+    lines += ["", text["sent" if ended else "sent_at_least"].format(
+        reads=preview.reads, changes=preview.sent_changes)]
+    return "\n".join(lines)
+
+
+def _wrap(text, first, other=None):
+    return textwrap.wrap(str(text), WIDTH, initial_indent=first,
+                         subsequent_indent=first if other is None else other) or [first]
+
+
+def _header(preview, text):
+    place = ""
+    if preview.timeline is not None:
+        place = "  (" + text["place"].format(**preview.place) + ")"
+    rows = ((text["project"], preview.project or text["none"]),
+            (text["timeline"], (preview.timeline or text["none"]) + place),
+            (text["time"], preview.at))
+    return [f"{name + ':':<10} {value}" for name, value in rows] + [text["valid"]]
+
+
+def _reasons(preview, language):
+    text = TEXT[language]
+
+    def at(event, reason):
+        return (text["line"].format(line=event["line"]) + ": " if event["line"] else "") + reason
+
+    def fill(template, values):
+        values = dict(values)
+        if "what" in values:
+            values["what"] = CURRENT[language].get(values["what"], values["what"])
+        return template.format(**values)
+
+    if preview.refusals:
+        yield text["refused"]
+        for refusal in preview.refusals:
+            yield f"{text['line'].format(line=refusal.line)}: {refusal.reason[language]}"
+    if preview.failed:
+        yield FAILED[language][preview.failed] + (f" ({preview.detail})" if preview.detail else "")
+    if preview.timed_out:
+        yield text["timed_out"].format(limit=preview.limit)
+    if preview.stop:
+        stop = preview.stop
+        yield at(stop, fill(STOPPED[language][stop["code"]], stop["values"]))
+    if preview.crash:
+        yield at(preview.crash, text["crash"].format(text=preview.crash["text"]))
+    for event in preview.uncertain:
+        yield at(event, fill(UNCERTAIN[language][event["code"]], event["values"]))
+
+
+def _title(preview, text):
+    if not preview.changes:
+        return text["would"]
+    key = "so_far" if preview.incomplete else "count"
+    return f"{text['would']}: {text[key].format(count=len(preview.changes))}"
+
+
+# --- Changes ---------------------------------------------------------------------------
+
+
+def _groups(changes, index, language):
+    """The same call on several objects is shown once, with the list of objects."""
+    groups = {}
+    for change in changes:
+        key = (change["owner"], change["name"], str(change["args"]), str(change.get("into")),
+               change.get("already"), change.get("playhead"))
+        groups.setdefault(key, []).append(change)
+    return groups.values()
+
+
+def _show_group(group, preview, index, language, everything):
+    text = TEXT[language]
+    first = group[0]
+    signature = _signature(index, first["owner"], first["name"])
+    names = [arg["name"] for arg in signature["args"]] if signature else []
+    why = danger(first["name"], [_plain(arg) for arg in first["args"]])
+    mark = f">>> {DANGER[language][why]}: " if why else "- "
+
+    shown = []
+    for position, arg in enumerate(first["args"]):
+        name = names[position] + " = " if position < len(names) else ""
+        shown.append(name + _value(arg, language))
+    call = f"{first['owner']}.{first['name']}({', '.join(shown)})"
+    where = sorted({change["line"] for change in group})
+    details = [text["lines"].format(lines=", ".join(map(str, where)))]
+    if len(group) > 1:
+        details.insert(0, text["times"].format(count=len(group)))
+    lines = ["", *_wrap(f"{mark}{call}  [{', '.join(details)}]", "  ", "      ")]
+    if signature and signature["description"]:
+        lines += _wrap(re.split(r"(?<=\.)\s", signature["description"])[0], "      ")
+
+    limit = len(group) if everything or why else SHOWN
+    for change in group[:limit]:
+        label = _label(change["object"], language)
+        if label:
+            lines += _wrap(f"{text['on']}: {label}", "      ", "        ")
+    if len(group) > limit:
+        lines.append("      " + text["more"].format(count=len(group) - limit))
+    if "into" in first:
+        lines += _wrap(f"{text['into']}: {_label(first['into'], language)}" if first["into"]
+                       else text["into_unknown"], "      ")
+    for note in _notes(group, signature, preview, index, language):
+        lines += _wrap(note, "      ")
+    return lines
+
+
+def _signature(index, owner, name):
+    for function in index["functions"]:
+        if (function["object"], function["name"]) == (owner, name):
+            return function["signatures"][0]
+    return None
+
+
+def _plain(arg):
+    return arg.get("value") if "value" in arg else arg
+
+
+def _value(arg, language):
+    text = TEXT[language]
+    if "object" in arg:
+        return _label(arg["object"], language)
+    if "unknown" in arg:
+        return text["unknown"].format(what=arg["unknown"])
+    if "list" in arg:
+        return "[" + ", ".join(_value(item, language) for item in arg["list"]) + "]"
+    if "dict" in arg:
+        return "{" + ", ".join(f"{key}: {_value(item, language)}" for key, item in arg["dict"]) + "}"
+    value = arg["value"]
+    return text["quote"].format(value) if isinstance(value, str) else str(value)
+
+
+def _label(label, language):
+    """For example: clip in the timeline "Shot 1", video track 2, starts at frame 86400"""
+    text = TEXT[language]
+    kind = OBJECTS[language].get(label["type"])
+    if kind is None:
+        return "" if label["type"] in ("Resolve", "ProjectManager", "Gallery", "MediaStorage") \
+            else label["type"]
+    parts = [kind]
+    if label["new"]:
+        parts = [f"{kind} ({text['new']})"]
+    if "name" in label:
+        name = label["name"]
+        parts[0] += " " + (text["quote"].format(name) if name else f"({text['unnamed']})")
+    if "of" in label:
+        parent = _label(label["of"], language)
+        parts[0] += f" {text['of']} {parent}" if parent else ""
+    if label.get("track"):
+        parts.append(text["track"].format(type=label["track"][0], number=label["track"][1]))
+    if label.get("start") is not None:
+        parts.append(text["start"].format(start=_number(label["start"])))
+    if label.get("bin"):
+        parts.append(text["in_bin"].format(bin=label["bin"]))
+    return ", ".join(parts)
+
+
+def _number(value):
+    return int(value) if isinstance(value, float) and value.is_integer() else value
+
+
+# --- Notes -----------------------------------------------------------------------------
+
+
+def _notes(group, signature, preview, index, language):
+    text = TEXT[language]
+    first = group[0]
+    if first["owner"] == "MediaPoolItem":
+        yield text["bin_clip"]
+    for name, value in _undocumented(first, signature, index):
+        yield text["undocumented"].format(name=name, value=value)
+    if first.get("already"):
+        yield text["already"]
+    if first["name"] == "AddMarker" and first["args"]:
+        if first["owner"] == "Timeline":
+            yield from _marker_notes(first, preview, text)
+        else:
+            yield text["clip_marker"]
+
+
+def _undocumented(change, signature, index):
+    """Values that the documentation lists, but not like this. Only the real values are read."""
+    if signature is None:
+        return
+    types = index["types"]
+    for arg, given in zip(signature["args"], change["args"]):
+        if change["name"] == "SetClipProperty" and arg["name"] == "propertyName":
+            known = re.findall(r"'([^']+)':", types.get("ClipProperties", {}).get("definition", ""))
+            if known and _plain(given) not in known:
+                yield arg["name"], _plain(given)
+            continue
+        found = [types[word] for word in re.findall(r"\w+", arg["type"]) if word in types]
+        if len(found) != 1:
+            continue
+        if "dict" in given and found[0]["fields"]:
+            known = {field["name"] for field in found[0]["fields"]}
+            for key, _ in given["dict"]:
+                if key not in known:
+                    yield arg["name"], key
+        elif found[0]["definition"].startswith("Literal[") and "value" in given:
+            known = re.findall(r"'([^']*)'", found[0]["definition"] + arg["type"])
+            if given["value"] is not None and given["value"] not in known:
+                yield arg["name"], given["value"]
+
+
+def _marker_notes(change, preview, text):
+    """Where a timeline marker would be. Its frame counts from the start of the timeline."""
+    frame = _plain(change["args"][0])
+    playhead = change.get("playhead")
+    start = preview.place.get("start") or ""
+    match = re.match(r"\d+(\.\d+)?", preview.place.get("rate") or "")
+    rate = float(match[0]) if match else 0
+    first, now = _frames(start, rate), _frames(playhead or "", rate)
+    if type(frame) is not int or first is None or now is None:
+        yield text["no_distance"]
+        return
+    yield text["position"].format(frame=frame, timecode=_timecode(first + frame, rate, start))
+    count = first + frame - now
+    key = "at_playhead" if not count else "before_playhead" if count < 0 else "after_playhead"
+    yield text[key].format(count=abs(count), seconds=abs(count) / rate, playhead=playhead)
+
+
+def _dropped(timecode, rate):
+    """Frame numbers skipped each minute, except every tenth, in drop frame timecode."""
+    return round(rate / 15) if ";" in timecode else 0
+
+
+def _frames(timecode, rate):
+    match = re.fullmatch(r"(\d+):(\d+):(\d+)[:;](\d+)", timecode)
+    if not match or not rate:
+        return None
+    hours, minutes, seconds, frames = map(int, match.groups())
+    minutes += hours * 60
+    skipped = _dropped(timecode, rate) * (minutes - minutes // 10)
+    return (minutes * 60 + seconds) * round(rate) + frames - skipped
+
+
+def _timecode(count, rate, like):
+    base, drop = round(rate), _dropped(like, rate)
+    if drop:
+        minute = base * 60 - drop
+        tens, rest = divmod(count, minute * 10 + drop)
+        count += drop * (9 * tens + max(0, (rest - drop) // minute))
+    seconds, frames = divmod(count, base)
+    return (f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
+            f"{';' if drop else ':'}{frames:02}")

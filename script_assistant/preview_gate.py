@@ -1,0 +1,433 @@
+"""The gate between a previewed script and Resolve.
+
+The script never holds a real Resolve object, only stand-ins (Thing). Every call on a
+stand-in comes to Gate.call(). A function in READ_ONLY is sent to Resolve; anything else is
+recorded with its real values, and never sent. Gate.send() is the only place that calls
+Resolve, and it checks the list again.
+
+A change that was not made still needs a result, because the script continues:
+    True          when the function returns a bool: success is assumed
+    a new Thing   when it returns an object, with only what its creation says about it
+    an Unknown    for anything else. The preview stops when the script needs its value.
+"""
+
+import re
+import sys
+from collections import Counter
+
+from .preview_rules import (
+    GETS_CURRENT, LEAVES_PROJECT, MAY_CHANGE_CURRENT, NEEDS_CURRENT_TIMELINE, NEW_NAME,
+    READ_ONLY, SETS_CURRENT, USES_CURRENT, stale_after,
+)
+
+SCRIPT_NAME = "<script>"
+MAX_CHANGES = 5000
+PLAIN = (str, int, float, bool, bytes, type(None))
+NOT_KNOWN = object()  # what is current, after a change that may have changed it
+
+
+class Thing:
+    """Stands for a Resolve object. real is None if the object would be created by the script."""
+
+    __slots__ = ("_gate", "_owner", "_real", "_known", "_source", "_key", "_label")
+
+    def __init__(self, gate, owner, real=None, known=None, source=None, key=None):
+        self._gate = gate
+        self._owner = owner
+        self._real = real
+        self._known = known  # only for a new object: {"GetName": "A Cam"}
+        self._source = source  # (thing, function, arguments, position) that gave it
+        self._key = key
+        self._label = None
+
+    def __getattr__(self, name):
+        gate = self._gate
+        if name in gate.constants(self._owner):
+            return getattr(self._real, name)
+        return lambda *args: gate.call(self, name, args)
+
+    def __eq__(self, other):
+        if not isinstance(other, Thing) or self._real is None or other._real is None:
+            return self is other
+        return self._gate.key(self) == self._gate.key(other)
+
+    def __hash__(self):
+        return hash(self._gate.key(self))
+
+    def __repr__(self):
+        return f"<{self._owner}>"
+
+
+class Unknown:
+    """A value that only a real run could give."""
+
+    __slots__ = ("_gate", "_what", "_success")
+
+    def __init__(self, gate, what, success):
+        self._gate = gate
+        self._what = what
+        self._success = success  # the result of a change: "if result:" is assumed true
+
+    def __bool__(self):
+        return True if self._success else self._stop()
+
+    def __getattr__(self, name):
+        return self._stop()
+
+    def _stop(self, *args):
+        self._gate.stop("unknown_value", what=self._what)
+
+
+for _name in ("iter len getitem setitem delitem contains eq ne lt le gt ge hash str repr format int "
+              "float index call neg pos abs round reversed add radd sub rsub mul rmul truediv "
+              "rtruediv floordiv rfloordiv mod rmod pow rpow or ror and rand").split():
+    setattr(Unknown, f"__{_name}__", Unknown._stop)
+
+
+class Gate:
+    """emit receives each event as a dict. halt must not return: it ends the script."""
+
+    def __init__(self, index, emit, halt):
+        self.index = index
+        self.emit = emit
+        self.halt = halt
+        self.functions = {(f["object"], f["name"]): f for f in index["functions"]}
+        self.sent = Counter()  # every function really sent to Resolve
+        self.recorded = 0
+        self.by_object = {}  # recorded changes: {key of the object: [(name, arguments, line)]}
+        self.by_name = {}  # {name: first line}, for changes that affect other objects
+        self.current = {}  # what the script made current, or NOT_KNOWN
+        self.playheads = {}  # where the script would have moved it: {key of the timeline: timecode}
+        self.removed = set()
+        self.warned = set()
+        self.left_project = False
+        self.place = (None, None)  # unique IDs of the open project and timeline
+        self.playhead = None
+
+    # --- Entrance ------------------------------------------------------------------
+
+    def call(self, thing, name, args):
+        if name in READ_ONLY.get(thing._owner, ()):
+            return self.read(thing, name, args)
+        return self.change(thing, name, args)
+
+    def send(self, thing, name, args):
+        """The only place that calls Resolve."""
+        if name not in READ_ONLY.get(thing._owner, ()):
+            raise AssertionError(f"{thing._owner}.{name} must not be sent to Resolve")
+        self.sent[f"{thing._owner}.{name}"] += 1
+        return getattr(thing._real, name)(*args)
+
+    def stop(self, code, **values):
+        self.emit({"kind": "stop", "line": self.line(), "code": code, "values": values,
+                   **self.counts()})
+        self.halt()
+        raise SystemExit  # only if halt() returned
+
+    def uncertain(self, code, **values):
+        line = self.line()
+        if (line, code, str(values)) not in self.warned:
+            self.warned.add((line, code, str(values)))
+            self.emit({"kind": "uncertain", "line": line, "code": code, "values": values})
+
+    def counts(self):
+        """Counted from what was sent, not from what the gate meant to do."""
+        reads = sum(count for name, count in self.sent.items()
+                    if name.split(".")[1] in READ_ONLY.get(name.split(".")[0], ()))
+        return {"reads": reads, "sent_changes": sum(self.sent.values()) - reads}
+
+    def line(self):
+        frame = sys._getframe(1)
+        while frame:
+            if frame.f_code.co_filename == SCRIPT_NAME:
+                return frame.f_lineno
+            frame = frame.f_back
+        return 0
+
+    # --- Reads -----------------------------------------------------------------------
+
+    def read(self, thing, name, args):
+        full_name = f"{thing._owner}.{name}"
+        if thing._real is None:
+            if not args and name in thing._known:
+                return thing._known[name]
+            if "None" in self.returns(thing._owner, name):
+                self.stop("new_object", read=full_name)
+            return Unknown(self, full_name, success=False)
+        if self.left_project:
+            self.stop("left_project", read=full_name)
+        kind = GETS_CURRENT.get(name) or (
+            "bin" if full_name == "MediaPool.GetCurrentFolder" else None)
+        if kind in self.current:
+            if self.current[kind] is NOT_KNOWN:
+                self.stop("unknown_current", what=kind, read=full_name)
+            return self.current[kind]
+        if self.not_real(args):
+            self.stop("new_in_question", read=full_name)
+        if name in NEEDS_CURRENT_TIMELINE and "timeline" in self.current:
+            self.uncertain("after_switch", read=full_name)
+        self.check_stale(thing, name, args)
+        real = [self.unwrap(arg) for arg in args]
+        return self.wrap(self.send(thing, name, real), self.returns(thing._owner, name),
+                         (thing, name, args, 0))
+
+    def check_stale(self, thing, name, args):
+        if not self.recorded:
+            return
+        key = self.key(thing)
+        if key in self.removed:
+            self.uncertain("removed", read=f"{thing._owner}.{name}")
+        shown = [self.show(arg) for arg in args]
+        earlier = [(change, change_args, line, True)
+                   for change, change_args, line in self.by_object.get(key, ())]
+        earlier += [(change, [], line, False) for change, line in self.by_name.items()]
+        for change, change_args, line, same_object in earlier:
+            if stale_after(change, change_args, name, shown, same_object):
+                self.uncertain("stale", read=f"{thing._owner}.{name}", change=change,
+                               change_line=line)
+                return
+
+    def returns(self, owner, name):
+        function = self.functions.get((owner, name))
+        return (function["signatures"][0].get("returns") or "") if function else ""
+
+    # --- Changes -----------------------------------------------------------------------
+
+    def change(self, thing, name, args):
+        if self.recorded >= MAX_CHANGES:
+            self.stop("too_many", count=MAX_CHANGES)
+        if self.left_project and thing._real is not None and thing._owner not in (
+                "Resolve", "ProjectManager", "MediaStorage"):
+            self.stop("left_project", read=f"{thing._owner}.{name}")
+        key = self.key(thing)
+        if key in self.removed or any(self.key(a) in self.removed for a in self.things(args)):
+            self.uncertain("removed", read=f"{thing._owner}.{name}")
+        if self.has_unknown(args):
+            self.uncertain("unknown_argument", change=f"{thing._owner}.{name}")
+        event = {"kind": "change", "line": self.line(), "owner": thing._owner, "name": name,
+                 "object": self.label(thing), "args": [self.show(arg) for arg in args]}
+        kind = USES_CURRENT.get(name)
+        if kind:
+            event["into"] = self.what_is_current(thing, kind)
+            if self.current.get(kind) is NOT_KNOWN:
+                self.uncertain("unknown_target", change=f"{thing._owner}.{name}", what=kind)
+        if name == "SetCurrentTimeline" and args and isinstance(args[0], Thing):
+            event["already"] = self.key(args[0]) == self.open_timeline()
+        if thing._owner == "Timeline" and name == "SetCurrentTimecode" and args:
+            self.playheads[key] = args[0] if isinstance(args[0], str) else None
+        if thing._owner == "Timeline" and name == "AddMarker":
+            # Resolve only gives a playhead that can be trusted for the open timeline.
+            opened = key == ("Timeline", self.place[1]) and key == self.open_timeline()
+            event["playhead"] = self.playheads.get(key, self.playhead) if opened else None
+        self.emit({**event, **self.counts()})
+        self.recorded += 1
+        self.by_object.setdefault(key, []).append((name, event["args"], event["line"]))
+        self.by_name.setdefault(name, event["line"])
+        return self.result(thing, name, args)
+
+    def result(self, thing, name, args):
+        """Follow what the change would do, and return what the script would get."""
+        returns = self.returns(thing._owner, name)
+        if name.startswith("Delete"):
+            self.removed |= {self.key(item) for item in self.things(args)}
+        if name == "SetName" and thing._real is None and args:
+            thing._known["GetName"] = args[0]
+            thing._label = None
+        if name in SETS_CURRENT and args:
+            self.current[SETS_CURRENT[name]] = args[0]
+        if name in MAY_CHANGE_CURRENT:
+            self.current[MAY_CHANGE_CURRENT[name]] = NOT_KNOWN
+        if name in LEAVES_PROJECT:
+            self.left_project = True
+
+        if not returns:
+            return None
+        if returns == "bool":
+            return True
+        created = [owner for owner in re.findall(r"\w+", returns) if owner in self.index["objects"]]
+        if created and re.fullmatch(r"\w+( \| None)?", returns):
+            known = {}
+            position = NEW_NAME.get(name)
+            if position is not None and len(args) > position:
+                known["GetName"] = args[position]
+            return Thing(self, created[0], known=known, key=("new", self.recorded))
+        return Unknown(self, f"{thing._owner}.{name}", success=True)
+
+    def open_timeline(self):
+        """The key of the timeline that would be open now, or None if it is not known."""
+        now = self.current.get("timeline", self.place[1])
+        if isinstance(now, Thing):
+            return self.key(now)
+        return ("Timeline", now) if isinstance(now, str) else None
+
+    def what_is_current(self, thing, kind):
+        """The label of the current timeline or bin, for a change that does not name it."""
+        if kind in self.current:
+            now = self.current[kind]
+            return None if now is NOT_KNOWN else self.label(now)
+        if thing._real is None or self.left_project or kind not in ("timeline", "bin"):
+            return None
+        project = self.look(Thing(self, "Resolve", self.real_resolve), "GetCurrentProject")
+        if project is None:
+            return None
+        if kind == "timeline":
+            found = self.look(project, "GetCurrentTimeline")
+        else:
+            pool = self.look(project, "GetMediaPool")
+            found = pool and self.look(pool, "GetCurrentFolder")
+        return self.label(found) if found else None
+
+    # --- Values --------------------------------------------------------------------------
+
+    def constants(self, owner):
+        return self.index["objects"].get(owner, {}).get("constants", ())
+
+    def things(self, value):
+        """Every stand-in inside a value."""
+        if isinstance(value, Thing):
+            yield value
+        elif isinstance(value, dict):
+            for item in value.values():
+                yield from self.things(item)
+        elif isinstance(value, (list, tuple, set)):
+            for item in value:
+                yield from self.things(item)
+
+    def has_unknown(self, value):
+        if isinstance(value, Unknown):
+            return True
+        if isinstance(value, dict):
+            return any(self.has_unknown(item) for item in value.values())
+        return isinstance(value, (list, tuple, set)) and any(map(self.has_unknown, value))
+
+    def not_real(self, args):
+        return self.has_unknown(args) or any(item._real is None for item in self.things(args))
+
+    def unwrap(self, value):
+        if isinstance(value, Thing):
+            return value._real
+        if isinstance(value, dict):
+            return {key: self.unwrap(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple, set)):
+            return [self.unwrap(item) for item in value]
+        return value
+
+    def wrap(self, value, kind, source):
+        """Replace the Resolve objects in an answer by stand-ins. kind is the documented type."""
+        if isinstance(value, PLAIN):
+            return value
+        if isinstance(value, (list, tuple)):
+            return [self.wrap(item, kind, (*source[:3], position))
+                    for position, item in enumerate(value)]
+        if isinstance(value, dict):
+            return {key: self.wrap(item, self.field(kind, key), (*source[:3], key))
+                    for key, item in value.items()}
+        owners = {word for word in re.findall(r"\w+", kind) if word in self.index["objects"]}
+        # An object of unclear type has no function in READ_ONLY, so nothing on it is sent.
+        return Thing(self, owners.pop() if len(owners) == 1 else "?", value, source=source)
+
+    def field(self, kind, key):
+        for word in re.findall(r"\w+", kind):
+            for field in self.index["types"].get(word, {}).get("fields", ()):
+                if field["name"] == key:
+                    return field["type"]
+        return kind
+
+    # --- Descriptions ----------------------------------------------------------------------
+
+    def look(self, thing, name, *args):
+        """A read made by the tool itself, to describe an object. Same gate, no warning."""
+        try:
+            return self.wrap(self.send(thing, name, args), self.returns(thing._owner, name),
+                             (thing, name, args, 0))
+        except Exception:  # the object may be gone; the description is then shorter
+            return None
+
+    def key(self, thing):
+        """The same for two stand-ins of the same Resolve object."""
+        if thing._key is None:
+            unique = None
+            if "GetUniqueId" in READ_ONLY.get(thing._owner, ()):
+                unique = self.look(thing, "GetUniqueId")
+            if unique:
+                thing._key = (thing._owner, unique)
+            elif thing._source and thing._owner not in ("ProjectManager", "MediaPool", "Gallery",
+                                                        "MediaStorage", "Resolve", "Fusion"):
+                parent, name, args, position = thing._source
+                thing._key = (thing._owner, self.key(parent), name, str(self.show(args)), position)
+            else:
+                thing._key = (thing._owner,)
+        return thing._key
+
+    def label(self, thing):
+        """What a person needs to recognize the object."""
+        if thing._label is None:
+            owner = thing._owner
+            label = {"type": owner, "new": thing._real is None}
+            if thing._real is None:
+                name = thing._known.get("GetName")
+                label["name"] = name if isinstance(name, str) else None
+            elif "GetName" in READ_ONLY.get(owner, ()):
+                label["name"] = self.look(thing, "GetName")
+                label["id"] = str(self.key(thing)[-1])
+            elif thing._source and owner not in ("ProjectManager", "MediaPool", "Gallery",
+                                                 "MediaStorage", "Resolve", "Fusion"):
+                label["of"] = self.label(thing._source[0])
+            if owner == "TimelineItem" and thing._real is not None:
+                label["track"] = self.look(thing, "GetTrackTypeAndIndex")
+                label["start"] = self.look(thing, "GetStart")
+            elif owner == "MediaPoolItem" and thing._real is not None:
+                folder = self.look(thing, "GetParentFolder")
+                label["bin"] = self.look(folder, "GetName") if folder else None
+            thing._label = label
+        return thing._label
+
+    def show(self, value):
+        """A value as data that can leave this process."""
+        if isinstance(value, Thing):
+            return {"object": self.label(value)}
+        if isinstance(value, Unknown):
+            return {"unknown": value._what}
+        if isinstance(value, dict):
+            return {"dict": [[str(key), self.show(item)] for key, item in value.items()]}
+        if isinstance(value, (list, tuple, set)):
+            return {"list": [self.show(item) for item in value]}
+        return {"value": value if isinstance(value, (str, int, float, bool, type(None)))
+                else str(value)}
+
+    # --- Start and end ------------------------------------------------------------------------
+
+    def begin(self, real_resolve, only_project=None):
+        """Say where the preview runs. Return the stand-in of Resolve for the script."""
+        self.real_resolve = real_resolve
+        resolve = Thing(self, "Resolve", real_resolve)
+        project = self.look(resolve, "GetCurrentProject")
+        name = self.look(project, "GetName") if project else None
+        if only_project is not None and name != only_project:
+            self.stop("wrong_project", name=name, expected=only_project)
+        timeline = self.look(project, "GetCurrentTimeline") if project else None
+        settings = (self.look(timeline, "GetSettings") if timeline else None) or {}
+        self.place = self.where()
+        self.playhead = self.look(timeline, "GetCurrentTimecode") if timeline else None
+        self.emit({
+            "kind": "start", "project": name, "project_id": self.place[0],
+            "timeline": self.look(timeline, "GetName") if timeline else None,
+            "timeline_id": self.place[1],
+            "start": self.look(timeline, "GetStartTimecode") if timeline else None,
+            "playhead": self.playhead,
+            "rate": str(settings.get("timelineFrameRate", "")),
+        })
+        return resolve
+
+    def where(self):
+        """The current project and timeline in Resolve itself."""
+        resolve = Thing(self, "Resolve", self.real_resolve)
+        project = self.look(resolve, "GetCurrentProject")
+        timeline = self.look(project, "GetCurrentTimeline") if project else None
+        return tuple(self.look(item, "GetUniqueId") if item else None
+                     for item in (project, timeline))
+
+    def end(self):
+        if self.where() != self.place:
+            self.uncertain("moved")
+        self.emit({"kind": "end", **self.counts()})

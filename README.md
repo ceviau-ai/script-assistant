@@ -4,9 +4,10 @@ Describe a DaVinci Resolve task in plain French or English. The tool drafts a
 Python script, checks it, previews it, and sends it to a technical director for
 approval. Everything runs locally. See [SPEC.md](SPEC.md) for the full design.
 
-**Status: step 4 of 8.** The app shows whether its configuration is complete, and indexes
-and searches the Resolve API documentation. From the command line, it writes scripts with
-a local model and checks them. It never runs them, and does not talk to Resolve yet.
+**Status: step 5 of 8.** The app shows whether its configuration is complete, and indexes
+and searches the Resolve API documentation. From the command line, it writes scripts with a
+local model, checks them, and previews what they would change in the open project. The
+preview had a first test in Resolve: see [what was tested](#what-was-tested-in-resolve).
 
 ## Requirements
 
@@ -208,6 +209,94 @@ Also refused, because they can change these folders without naming a setting:
 If a Resolve update adds a setting, a test fails until it is reviewed and put in a list in
 `script_assistant/checker_rules.py`.
 
+## Preview
+
+```bash
+python3 -m script_assistant preview my_script.py --request "disable video track 2"
+```
+
+Resolve must be open, with **External scripting** set to **Local** in its preferences. The
+preview shows the request next to what the script would really change in the open project and
+timeline, and changes nothing. The command ends with an error code if the preview is
+incomplete.
+
+- The script runs in a separate process, with `DRY_RUN` off in memory only. It receives
+  stand-ins instead of Resolve objects.
+- A function on the reviewed list `READ_ONLY` is sent to Resolve. Anything else is recorded
+  with its real values, and never sent. The last line counts what was really sent.
+- Changes that cut, delete, replace or disable something are marked `>>>`, and so is any
+  function that was not reviewed.
+- What the script prints is shown apart, because it can be wrong.
+- It says when a script switches to a timeline that is already open, and how far a timeline
+  marker would be from the playhead. For a marker on a clip, or in a timeline that is not
+  open, it says that the distance is not known.
+- It stops after 60 seconds. Change this with `--limit`. `--all` lists every object.
+
+**A preview is only valid for the project and timeline at its top.** If they change, preview
+again.
+
+### Incomplete or uncertain
+
+If the top says so, do not approve the preview as it is. A change that was not really made
+still needs a result, so that the script can continue:
+
+| The script uses | The preview |
+|---|---|
+| `True` or `False` from a change | assumes that it succeeded |
+| A new bin, timeline or clip | gives it a stand-in, shown as "new" |
+| A value that only a real run could give | stops there |
+| The timeline or bin that it made current | follows it, if it already exists |
+| Something that an earlier change could have altered | continues, and says that it is uncertain |
+| Another project | stops there |
+
+It prefers a false alarm to a missed one. For example, a script that deletes clips from two
+tracks in turn is uncertain, because the first change could move the clips of the second.
+
+**A good preview on one project does not prove that a script is right for every project.** For
+example, a script that switches to the last timeline looks right if the last one happens to be
+the one that was asked for. Preview every script every time, including approved ones. The TD
+also reads the code before approving it for the library.
+
+**The preview does not know** whether the script does what was asked: compare the two. It also
+does not know whether Resolve would accept a change, although it warns about values that the
+documentation does not list.
+
+The lists are in `script_assistant/preview_rules.py`. If a Resolve update adds a function, a
+test fails until it is reviewed and put in a list.
+
+### Prove it in Resolve
+
+```bash
+python3 -m evaluation.live_preview
+```
+
+This only runs if the open project is named exactly `PREVIEW_TEST`. It reads the project,
+previews the five wrong scripts of the evaluation, and compares after each one. `--more` also
+previews scripts that add, delete, disable and switch. `--control` really adds one marker, to
+prove that the comparison sees a change.
+
+### What was tested in Resolve
+
+On 2026-12-22, with Resolve 21.2.1, in a small throwaway project with two timelines:
+
+- The five wrong scripts were previewed. No change was sent, and the 255 values that were
+  compared stayed the same: timelines, tracks, clips, bins, markers, flags, settings, current
+  timeline, page and playhead.
+- A person can see the mistake of each script in its preview, by comparing it with the request.
+- The control added one marker for real. The comparison saw that marker and nothing else.
+
+Not tested in Resolve, only with a fake Resolve:
+
+- the scripts of `--more`, and any other script;
+- most of the functions on the read-only list. That they change nothing comes from Resolve's
+  documentation;
+- the time limit, a large project, drop frame timecode, and photo albums;
+- switching to another project, or a project that changes during the preview.
+
+Never compared: what Resolve's functions cannot read, and what the comparison does not read,
+such as node graphs, stills, Fusion compositions and presets. The control only proves that a new
+marker is seen, not every kind of change.
+
 ## Test
 
 ```bash
@@ -218,8 +307,8 @@ python3 -m unittest
 
 | Path | Contents |
 |---|---|
-| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, interface text, web page |
+| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, preview, interface text, web page |
 | `notes/` | One short Markdown file per technical note; copy `TEMPLATE.md` |
-| `evaluation/` | Requests to compare models, and their results |
+| `evaluation/` | Requests to compare models, their results, and the live test of the preview |
 | `tests/` | Automated tests |
 | `tests/scripts/` | Good and bad scripts for the checker. They are never run. |

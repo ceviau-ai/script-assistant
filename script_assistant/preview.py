@@ -1,0 +1,129 @@
+"""Preview a script: what it would really change, without changing anything.
+
+The script runs in a separate process (preview_child.py) behind the gate (preview_gate.py).
+"""
+
+import json
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from threading import Timer
+
+from .checker import check_script
+
+TIME_LIMIT = 60  # seconds
+CHILD = (sys.executable, "-m", "script_assistant.preview_child")
+LIBRARY = "Contents/Libraries/Fusion/fusionscript.so"  # inside Resolve on macOS
+
+
+@dataclass
+class Preview:
+    """A preview is only valid for project_id and timeline_id."""
+    request: str
+    at: str
+    refusals: list = field(default_factory=list)
+    failed: str = ""  # the preview could not start: a key of preview_text.FAILED
+    detail: str = ""
+    project: str = None
+    project_id: str = None
+    timeline: str = None
+    timeline_id: str = None
+    place: dict = field(default_factory=dict)  # start, playhead and frame rate
+    changes: list = field(default_factory=list)
+    uncertain: list = field(default_factory=list)
+    said: list = field(default_factory=list)
+    stop: dict = None
+    crash: dict = None
+    exit: dict = None
+    timed_out: bool = False
+    limit: float = TIME_LIMIT
+    finished: bool = False
+    reads: int = 0
+    sent_changes: int = 0
+
+    @property
+    def incomplete(self):
+        """It must not be approved as it is."""
+        return bool(self.failed or self.refusals or self.uncertain or self.stop or self.crash
+                    or self.timed_out or not self.finished)
+
+
+def module_paths(config):
+    """Where Resolve's scripting module is, from the config."""
+    docs, app = config.resolve_docs_path, config.resolve_app_path
+    library = app / LIBRARY if app else None
+    return {"modules": str(docs.parent / "Modules") if docs else "",
+            "library": str(library) if library and library.exists() else ""}
+
+
+def run_preview(config, index, source, request, limit=TIME_LIMIT, only_project=None, child=CHILD):
+    """child is only changed by the tests, to use a fake Resolve."""
+    preview = Preview(request, datetime.now().astimezone().isoformat(" ", "seconds"), limit=limit)
+    text = source.decode("utf-8", "replace") if isinstance(source, bytes) else source
+    preview.refusals = check_script(source, index)
+    if preview.refusals:
+        return preview
+
+    job = {"source": text.lstrip("\ufeff"), "index": index, "only_project": only_project,
+           **module_paths(config)}
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(
+            child, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+            cwd=Path(__file__).resolve().parent.parent)
+
+        def stop():
+            preview.timed_out = True
+            process.kill()
+
+        timer = Timer(limit, stop)
+        timer.start()
+        try:
+            try:
+                process.stdin.write(json.dumps(job).encode("utf-8"))
+                process.stdin.close()
+            except BrokenPipeError:
+                pass
+            for line in process.stdout:
+                try:
+                    event = json.loads(line)
+                except ValueError:  # cut by the time limit
+                    continue
+                add_event(preview, event)
+        finally:
+            timer.cancel()
+            process.kill()
+            process.wait()
+            process.stdout.close()
+        # A script that ended just before the limit was not stopped by it.
+        preview.timed_out = preview.timed_out and not (
+            preview.finished or preview.stop or preview.failed)
+        if not (preview.finished or preview.stop or preview.failed or preview.timed_out):
+            errors.seek(0)
+            preview.failed = "ended"
+            preview.detail = errors.read().decode("utf-8", "replace").strip()[-500:]
+    return preview
+
+
+def add_event(preview, event):
+    kind = event["kind"]
+    if "reads" in event:
+        preview.reads, preview.sent_changes = event["reads"], event["sent_changes"]
+    if kind == "start":
+        for name in ("project", "project_id", "timeline", "timeline_id"):
+            setattr(preview, name, event[name])
+        preview.place = {name: event[name] for name in ("start", "playhead", "rate")}
+    elif kind == "change":
+        preview.changes.append(event)
+    elif kind == "uncertain":
+        preview.uncertain.append(event)
+    elif kind == "says":
+        preview.said.append(event["text"])
+    elif kind in ("stop", "crash", "exit"):
+        setattr(preview, kind, event)
+    elif kind == "failed":
+        preview.failed, preview.detail = event["code"], event.get("detail", "")
+    elif kind == "end":
+        preview.finished = True

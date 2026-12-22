@@ -5,6 +5,9 @@ python3 -m script_assistant index             build or rebuild the API index
 python3 -m script_assistant search "request"  search the API index
 python3 -m script_assistant check script.py   check a script, without running it
 python3 -m script_assistant write "request"   ask the model for a script, and check it
+python3 -m script_assistant preview script.py --request "..."
+                                              show what a script would really change in the
+                                              open project, without changing anything
 """
 
 import argparse
@@ -21,6 +24,8 @@ from .config import ConfigError, load_config
 from .i18n import TEXT
 from .meaning_search import find_functions
 from .ollama import ModelError
+from .preview import TIME_LIMIT, run_preview
+from .preview_report import make_report
 from .server import create_server
 from .writer import ACCEPTED, MAX_ATTEMPTS, QUESTION, write_script
 
@@ -38,6 +43,12 @@ def main():
     write_parser.add_argument("request", nargs="+")
     write_parser.add_argument("--clip", choices=("bin", "timeline"),
                               help="what \"clip\" means in the request")
+    preview_parser = commands.add_parser(
+        "preview", help="show what a script would change in Resolve, without changing anything")
+    preview_parser.add_argument("script", type=Path)
+    preview_parser.add_argument("--request", required=True, help="what was asked, shown beside")
+    preview_parser.add_argument("--limit", type=float, default=TIME_LIMIT, help="seconds")
+    preview_parser.add_argument("--all", action="store_true", help="list every object")
     options = parser.parse_args()
 
     try:
@@ -53,6 +64,8 @@ def main():
         run_check(config, options.scripts)
     elif options.command == "write":
         run_write(config, " ".join(options.request), options.clip)
+    elif options.command == "preview":
+        run_preview_command(config, options)
     else:
         run_server(config)
 
@@ -169,6 +182,24 @@ def run_write(config, request, clip=None):
     for problem in result.attempts[-1].problems:
         say(f"- [{problem.rule}] {problem.reason[config.language]}")
     sys.exit(1)
+
+
+def run_preview_command(config, options):
+    """Exit with 1 if the preview is incomplete, so it must not be approved."""
+    index = load_index(config)
+    state = index_state(config, index)
+    if state == "missing":
+        sys.exit("No API index yet. Run: python3 -m script_assistant index")
+    if state == "outdated":
+        print("Resolve or its documentation has changed. Rebuild the index to be sure.\n")
+    try:
+        source = options.script.read_bytes()
+    except OSError as error:
+        sys.exit(f"Cannot read {options.script}: {error.strerror}")
+    preview = run_preview(config, index, source, options.request, max(1, options.limit))
+    print(make_report(preview, index, config.language, options.all))
+    if preview.incomplete:
+        sys.exit(1)
 
 
 def run_server(config):

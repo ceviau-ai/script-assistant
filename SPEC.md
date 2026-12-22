@@ -106,6 +106,15 @@ These checks reduce risk but are not a full sandbox. TD approval stays required 
 - The tool writes the preview itself, from the real function calls that the script would make and their real values: function, object, and arguments such as the track number, the name or the color.
 - It never relies on the script's own messages. They can be wrong: a script can say "video track 2" and change track 1.
 - Calls that cut, delete or disable something are highlighted.
+- Only functions on a reviewed "read only" list are sent to Resolve. Any other function is recorded and never sent, whatever its name.
+- The script runs with `DRY_RUN` off, in memory only, so the changes that `DRY_RUN` hides are shown too.
+- Every preview shows the project name, the timeline name and the time at the top.
+- **A preview is only valid for that project and that timeline.** A later run (step 8, or an approved script) must compare the current project and timeline with those of the preview, by their unique IDs, and preview again if they have changed.
+- When a preview stops early or is uncertain, it says at the top that it is incomplete and must not be approved as it is. The TD page (step 7) must not offer to approve it.
+- **A good preview on one project does not prove that a script is right for every project.** The TD also reads the code before approving a script for the library, and assistants preview every script every time, including approved ones.
+- When a script switches to a timeline that is already open, the preview says so. When it adds a marker to the open timeline, the preview shows its distance from the playhead.
+- The preview never guesses a value that only a real change would give, such as the content of a new timeline. It stops there.
+- Only a script that passes the checker can be previewed. It is stopped after a time limit.
 
 ## Roles
 | Role | Can do |
