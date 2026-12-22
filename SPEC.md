@@ -34,6 +34,8 @@ A local model invents Resolve functions when it works from memory. So it must al
 8. The TD approves, rejects with a comment, or edits.
 9. Approved scripts join the shared library and become examples for later requests.
 
+When a request says "clip" and it is not clear whether it means a clip in a bin (`MediaPoolItem`) or in the timeline (`TimelineItem`), the tool asks the assistant before writing the script. Preview always says which of the two will change.
+
 ## API documentation
 - Index it from the user's own Resolve install. Do not commit Blackmagic's documentation to the repo.
 - Usual macOS location, to confirm on the machine:
@@ -52,6 +54,7 @@ A script is refused if:
 - it has a Python syntax error;
 - it calls a Resolve function missing from the index, or with the wrong number of arguments;
 - it uses a deprecated function or an old call style. These are never given to the model, and the refusal message names the current replacement when one is known;
+  - only exception: `Project.SetSetting('superScale', 2, sharpnessValue, noiseReductionValue)`, exactly in this 4-argument form, because Resolve's README says it is not deprecated and has no replacement. Every other `Project.SetSetting` call is refused. This applies to `Project.SetSetting` only: `SetSetting` on any other object follows its own status in the index;
 - it has no `DRY_RUN` option, or `DRY_RUN` is not on by default;
 - it imports anything outside a short allowed list;
 - it deletes, moves, renames or writes media files;
