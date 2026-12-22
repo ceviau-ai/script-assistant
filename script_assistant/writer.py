@@ -9,12 +9,13 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .api_search import best_fields, search, search_keys
+from .api_search import best_fields, search_keys
 from .checker import check_script, chooses_output
 from .checker_rules import (
     LOADS_SETTINGS, PATH_SETTINGS, RENDERS, UNCLEAR_SETTINGS, USES_NETWORK, WRITES_MEDIA,
 )
 from .clip_question import BIN, OBJECTS, TIMELINE, clip_places
+from .meaning_search import find_functions, find_notes
 from .ollama import chat
 from .style_limits import limits_text
 
@@ -26,14 +27,17 @@ EXAMPLE_PATH = Path(__file__).resolve().parent / "prompts" / "example.py"
 
 ACCEPTED, REFUSED, QUESTION = "accepted", "refused", "question"
 
-# How to reach each object. Functions missing from the index are left out.
+# How to reach each object, and the basics that most scripts need: name, position, length.
+# Functions missing from the index are left out.
 ROUTES = {
     "ProjectManager": ("Resolve.GetProjectManager",),
     "Project": ("Resolve.GetCurrentProject",),
     "Timeline": ("Project.GetCurrentTimeline", "Project.GetTimelineCount",
-                 "Project.GetTimelineByIndex", "Timeline.GetName"),
+                 "Project.GetTimelineByIndex", "Timeline.GetName",
+                 "Timeline.GetStartFrame", "Timeline.GetEndFrame"),
     "TimelineItem": ("Timeline.GetTrackCount", "Timeline.GetItemListInTrack",
-                     "TimelineItem.GetName"),
+                     "TimelineItem.GetName", "TimelineItem.GetStart", "TimelineItem.GetEnd",
+                     "TimelineItem.GetDuration", "TimelineItem.GetMediaPoolItem"),
     "MediaPool": ("Project.GetMediaPool",),
     "Folder": ("MediaPool.GetCurrentFolder", "MediaPool.GetRootFolder",
                "Folder.GetSubFolderList", "Folder.GetName"),
@@ -107,6 +111,7 @@ class Result:
     status: str  # ACCEPTED, REFUSED or QUESTION
     script: str = ""  # only when ACCEPTED
     attempts: list = field(default_factory=list)
+    by_meaning: bool = True  # False if only the word search could be used
 
 
 def write_script(config, index, request, clip=None, ask=chat):
@@ -117,7 +122,7 @@ def write_script(config, index, request, clip=None, ask=chat):
     places = {clip} if clip else clip_places(request)
     if places is None:
         return Result(QUESTION)
-    prompt = make_prompt(config, index, request, places)
+    prompt, by_meaning = make_prompt(config, index, request, places)
     messages = prompt
     attempts = []
     for _ in range(MAX_ATTEMPTS):
@@ -127,13 +132,13 @@ def write_script(config, index, request, clip=None, ask=chat):
         seconds = time.monotonic() - started
         attempts.append(Attempt("" if not problems else script, problems, seconds))
         if not problems:
-            return Result(ACCEPTED, script, attempts)
+            return Result(ACCEPTED, script, attempts, by_meaning)
         # Only the last script is sent back: older ones would fill the context.
         messages = prompt + [
             {"role": "assistant", "content": reply.text},
             {"role": "user", "content": RETRY.format(refusals=refusals_text(problems))},
         ]
-    return Result(REFUSED, attempts=attempts)
+    return Result(REFUSED, "", attempts, by_meaning)
 
 
 def check_reply(reply, index):
@@ -166,9 +171,12 @@ def refusals_text(problems):
 
 
 def make_prompt(config, index, request, places):
+    """Return (messages, True if the search by meaning was used)."""
+    found, by_meaning = find_functions(config, index, request)
+    functions = choose_functions(index, request, found, places)
     parts = ["Resolve functions that you can use:",
-             describe_functions(index, choose_functions(index, request, places), request)]
-    notes = choose_notes(config.notes_dir, request)
+             describe_functions(index, functions, request)]
+    notes = choose_notes(config, request)
     if notes:
         parts += ["Technical notes:", *notes]
     if len(places) == 1:
@@ -176,7 +184,7 @@ def make_prompt(config, index, request, places):
     parts.append(f"Request: {request.strip()}")
     system = SYSTEM.format(limits=limits_text(), example=EXAMPLE_PATH.read_text(encoding="utf-8"))
     return [{"role": "system", "content": system},
-            {"role": "user", "content": "\n\n".join(parts)}]
+            {"role": "user", "content": "\n\n".join(parts)}], by_meaning
 
 
 def always_refused(function, types):
@@ -185,8 +193,11 @@ def always_refused(function, types):
             or chooses_output(function, types))
 
 
-def choose_functions(index, request, places=frozenset()):
-    """Current functions that fit the request, and those needed to reach their objects."""
+def choose_functions(index, request, found, places=frozenset()):
+    """Current functions that fit the request, and those needed to reach their objects.
+
+    found is what the search returned, best first.
+    """
     functions = {(f["object"], f["name"]): f for f in index["functions"]
                  if f["status"] == "current" and not always_refused(f, index["types"])}
     unwanted = set()  # objects whose functions only repeat those of the object meant
@@ -196,9 +207,7 @@ def choose_functions(index, request, places=frozenset()):
         unwanted |= {"PhotoAlbum", "PhotoAlbumItem"}
 
     chosen = {}
-    found = search_keys(index, request)
-    found += [function for _, function in search(index, request, len(index["functions"]))]
-    for function in found:
+    for function in search_keys(index, request) + found:
         key = (function["object"], function["name"])
         elsewhere = any(name == key[1] and owner not in unwanted for owner, name in functions)
         if key not in functions or (key[0] in unwanted and elsewhere):
@@ -268,11 +277,11 @@ def describe_type(name, definition, request):
     return f"- {name} = dict; give only the keys that the request needs: {keys}{more}", [f["type"] for f in shown]
 
 
-def choose_notes(folder, request):
-    """The text of the notes that share the most words with the request."""
+def choose_notes(config, request):
+    """The text of the notes that are closest to the request."""
     notes = []
-    for path in sorted(folder.glob("*.md")):
-        if path.name != "TEMPLATE.md":
-            notes.append({"name": path.stem, "type": "",
-                          "description": path.read_text(encoding="utf-8")})
-    return [note["description"].strip() for note in best_fields(notes, request, MAX_NOTES, True)]
+    for path in sorted(config.notes_dir.glob("*.md")):
+        text = path.read_text(encoding="utf-8").strip()
+        if path.name != "TEMPLATE.md" and text:
+            notes.append({"name": path.stem, "type": "", "description": text})
+    return [note["description"] for note in find_notes(config, request, notes, MAX_NOTES)]

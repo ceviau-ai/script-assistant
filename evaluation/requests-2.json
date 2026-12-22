@@ -1,0 +1,12 @@
+[
+  {"id": "fr-6", "language": "fr", "request": "Renomme les pistes audio de la timeline « Audio 1 », « Audio 2 », et ainsi de suite."},
+  {"id": "fr-7", "language": "fr", "request": "Affiche le timecode de début de la timeline courante et sa cadence d'images."},
+  {"id": "fr-8", "language": "fr", "request": "Enlève tous les flags des clips du bin courant."},
+  {"id": "fr-9", "language": "fr", "request": "Retire du Media Pool les clips du bin courant dont le nom contient « test »."},
+  {"id": "fr-10", "language": "fr", "request": "Réactive tous les clips qui sont désactivés.", "clip": "timeline"},
+  {"id": "en-6", "language": "en", "request": "Switch to the timeline called \"Master\"."},
+  {"id": "en-7", "language": "en", "request": "Move the clips of the current bin whose name starts with \"A_\" to a bin called \"A Cam\"."},
+  {"id": "en-8", "language": "en", "request": "Print the name, start frame and end frame of every clip on video track 1."},
+  {"id": "en-9", "language": "en", "request": "Set the opacity of all the clips on the highest video track to 50%."},
+  {"id": "en-10", "language": "en", "request": "Add a yellow marker at the playhead with the note \"check sound\"."}
+]

@@ -20,7 +20,7 @@ class ServerTest(unittest.TestCase):
         values = dict(
             host="127.0.0.1", port=0, language="fr", data_dir=self.folder,
             notes_dir=self.folder, resolve_docs_path=None, resolve_app_path=None,
-            ollama_url="http://127.0.0.1:1", ollama_model="",
+            ollama_url="http://127.0.0.1:1", ollama_model="", ollama_search_model="",
         )
         return Config(**{**values, **changes})
 

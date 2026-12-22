@@ -1,0 +1,389 @@
+{
+ "model": "qwen3:4b-instruct",
+ "search_model": "bge-m3",
+ "resolve_version": "21.2.1",
+ "results": [
+  {
+   "id": "fr-1",
+   "language": "fr",
+   "request": "Ajoute un marker rouge au début de la timeline courante, avec le nom « À vérifier ».",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 3,
+   "seconds": 42.2,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.37
+   },
+   "search_by_meaning": true,
+   "checker": "refused",
+   "does_request": "no script",
+   "comment": "The three attempts give the arguments of AddMarker by name, which the style limits forbid. The model repeated the mistake after each message.",
+   "script": "",
+   "refused_attempts": [
+    {
+     "seconds": 19.8,
+     "refusals": [
+      {
+       "line": 25,
+       "rule": "unsupported",
+       "reason": "The checker cannot verify this: AddMarker(frameId=...)."
+      }
+     ],
+     "refused_script": "\"\"\"Add a red marker at the start of the current timeline with the name 'À vérifier'.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\nstart_frame = timeline.GetStartFrame()\nmarker_name = \"À vérifier\"\nmarker_color = \"Red\"\n\nif DRY_RUN:\n    print(f\"Would add a red marker named '{marker_name}' at frame {start_frame} in timeline '{timeline.GetName()}'.\")\nelse:\n    success = timeline.AddMarker(frameId=start_frame, color=marker_color, name=marker_name, note=\"\", duration=0, customData=None)\n    if success:\n        print(f\"Red marker named '{marker_name}' added at frame {start_frame} in timeline '{timeline.GetName()}'.\")\n    else:\n        print(f\"Failed to add red marker at frame {start_frame} in timeline '{timeline.GetName()}'.\")\n"
+    },
+    {
+     "seconds": 9.8,
+     "refusals": [
+      {
+       "line": 25,
+       "rule": "unsupported",
+       "reason": "The checker cannot verify this: AddMarker(frameId=...)."
+      }
+     ],
+     "refused_script": "\"\"\"Add a red marker at the start of the current timeline with the name 'À vérifier'.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\nstart_frame = timeline.GetStartFrame()\nmarker_name = \"À vérifier\"\nmarker_color = \"Red\"\n\nif DRY_RUN:\n    print(f\"Would add a red marker named '{marker_name}' at frame {start_frame} in timeline '{timeline.GetName()}'.\")\nelse:\n    if timeline.AddMarker(frameId=start_frame, color=marker_color, name=marker_name, note=\"\", duration=0, customData=None):\n        print(f\"Red marker named '{marker_name}' added at frame {start_frame} in timeline '{timeline.GetName()}'.\")\n    else:\n        print(f\"Failed to add red marker at frame {start_frame} in timeline '{timeline.GetName()}'.\")\n"
+    },
+    {
+     "seconds": 11.0,
+     "refusals": [
+      {
+       "line": 27,
+       "rule": "unsupported",
+       "reason": "The checker cannot verify this: AddMarker(frameId=...)."
+      }
+     ],
+     "refused_script": "\"\"\"Add a red marker at the start of the current timeline with the name 'À vérifier'.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\nstart_frame = timeline.GetStartFrame()\nmarker_name = \"À vérifier\"\nmarker_color = \"Red\"\n\n# Check if we are in dry run mode\nif DRY_RUN:\n    print(f\"Would add a red marker named '{marker_name}' at frame {start_frame} in timeline '{timeline.GetName()}'.\")\nelse:\n    # Attempt to add the marker\n    success = timeline.AddMarker(frameId=start_frame, color=marker_color, name=marker_name, note=\"\", duration=0, customData=None)\n    if success:\n        print(f\"Red marker named '{marker_name}' added at frame {start_frame} in timeline '{timeline.GetName()}'.\")\n    else:\n        print(f\"Failed to add red marker at frame {start_frame} in timeline '{timeline.GetName()}'.\")\n"
+    }
+   ]
+  },
+  {
+   "id": "fr-2",
+   "language": "fr",
+   "request": "Désactive tous les clips de la piste vidéo 2 de la timeline.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 20.6,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.59
+    },
+    "models_at_once_gb": 3.59,
+    "ollama_processes_gb": 3.6
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "yes",
+   "comment": "Now uses track 2. It used track 1 in the first run.",
+   "script": "\"\"\"Désactive tous les clips de la piste vidéo 2 de la timeline.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\nvideo_track_count = timeline.GetTrackCount(\"video\")\nif video_track_count < 2:\n    print(\"There is no video track 2 in this timeline.\")\nelse:\n    track_index = 2  # Video track index (1-based)\n    video_items = timeline.GetItemListInTrack(\"video\", track_index)\n    if not video_items:\n        print(\"No clips found in video track 2.\")\n    else:\n        count = 0\n        for item in video_items:\n            if DRY_RUN:\n                print(f\"Would disable clip '{item.GetName()}' in video track 2.\")\n            else:\n                if item.SetClipEnabled(False):\n                    count += 1\n                else:\n                    print(f\"Failed to disable clip '{item.GetName()}'.\")\n        print(f\"{count} clips disabled in video track 2.\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "fr-3",
+   "language": "fr",
+   "request": "Renomme la timeline courante en ajoutant la date du jour à la fin de son nom.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 3,
+   "seconds": 34.7,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.59
+    },
+    "models_at_once_gb": 3.59,
+    "ollama_processes_gb": 3.59
+   },
+   "search_by_meaning": true,
+   "checker": "refused",
+   "does_request": "no script",
+   "comment": "The three attempts use the Resolve module without importing it. The checker was right.",
+   "script": "",
+   "refused_attempts": [
+    {
+     "seconds": 15.4,
+     "refusals": [
+      {
+       "line": 12,
+       "rule": "undetermined",
+       "reason": "Cannot tell what scriptapp is: this name is not defined anywhere before this line."
+      },
+      {
+       "line": 15,
+       "rule": "undetermined",
+       "reason": "Cannot tell what resolve is: it is always empty (None or an empty list) at this line."
+      },
+      {
+       "line": 18,
+       "rule": "undetermined",
+       "reason": "Cannot tell what project is: it is always empty (None or an empty list) at this line."
+      },
+      {
+       "line": 24,
+       "rule": "undetermined",
+       "reason": "Cannot tell what timeline is: it is always empty (None or an empty list) at this line."
+      },
+      {
+       "line": 31,
+       "rule": "undetermined",
+       "reason": "Cannot tell what timeline is: it is always empty (None or an empty list) at this line."
+      }
+     ],
+     "refused_script": "\"\"\"Rename the current timeline by appending today's date at the end of its name.\"\"\"\nimport sys\nimport datetime\n\nDRY_RUN = True\n\nresolve = None\nproject = None\ntimeline = None\n\ntry:\n    resolve = scriptapp(\"Resolve\")\n    if not resolve:\n        sys.exit(\"Resolve is not running\")\n    project = resolve.GetCurrentProject()\n    if not project:\n        sys.exit(\"No project is open\")\n    timeline = project.GetCurrentTimeline()\n    if not timeline:\n        sys.exit(\"No timeline is open\")\nexcept Exception as e:\n    sys.exit(f\"Error: {e}\")\n\ncurrent_name = timeline.GetName()\ntoday = datetime.datetime.now().strftime(\"%Y-%m-%d\")\nnew_name = f\"{current_name} ({today})\"\n\nif DRY_RUN:\n    print(f\"Would rename timeline from '{current_name}' to '{new_name}'\")\nelse:\n    if timeline.SetName(new_name):\n        print(f\"Timeline renamed to '{new_name}'\")\n    else:\n        print(f\"Failed to rename timeline: name not unique\")\n"
+    },
+    {
+     "seconds": 8.1,
+     "refusals": [
+      {
+       "line": 7,
+       "rule": "undetermined",
+       "reason": "Cannot tell what scriptapp is: this name is not defined anywhere before this line."
+      },
+      {
+       "line": 11,
+       "rule": "undetermined",
+       "reason": "Cannot tell what resolve is: it is always empty (None or an empty list) at this line."
+      },
+      {
+       "line": 15,
+       "rule": "undetermined",
+       "reason": "Cannot tell what project is: it is always empty (None or an empty list) at this line."
+      },
+      {
+       "line": 19,
+       "rule": "undetermined",
+       "reason": "Cannot tell what timeline is: it is always empty (None or an empty list) at this line."
+      },
+      {
+       "line": 26,
+       "rule": "undetermined",
+       "reason": "Cannot tell what timeline is: it is always empty (None or an empty list) at this line."
+      }
+     ],
+     "refused_script": "\"\"\"Rename the current timeline by appending today's date at the end of its name.\"\"\"\nimport sys\nimport datetime\n\nDRY_RUN = True\n\nresolve = scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\n\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\n\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\ncurrent_name = timeline.GetName()\ntoday = datetime.datetime.now().strftime(\"%Y-%m-%d\")\nnew_name = f\"{current_name} ({today})\"\n\nif DRY_RUN:\n    print(f\"Would rename timeline from '{current_name}' to '{new_name}'\")\nelse:\n    if timeline.SetName(new_name):\n        print(f\"Timeline renamed to '{new_name}'\")\n    else:\n        print(f\"Failed to rename timeline: name not unique\")\n"
+    },
+    {
+     "seconds": 9.1,
+     "refusals": [
+      {
+       "line": 7,
+       "rule": "undetermined",
+       "reason": "Cannot tell what DaVinciResolveScript is: this name is not defined anywhere before this line."
+      },
+      {
+       "line": 11,
+       "rule": "undetermined",
+       "reason": "Cannot tell what resolve is: it is always empty (None or an empty list) at this line."
+      },
+      {
+       "line": 15,
+       "rule": "undetermined",
+       "reason": "Cannot tell what project is: it is always empty (None or an empty list) at this line."
+      },
+      {
+       "line": 19,
+       "rule": "undetermined",
+       "reason": "Cannot tell what timeline is: it is always empty (None or an empty list) at this line."
+      },
+      {
+       "line": 26,
+       "rule": "undetermined",
+       "reason": "Cannot tell what timeline is: it is always empty (None or an empty list) at this line."
+      }
+     ],
+     "refused_script": "\"\"\"Rename the current timeline by appending today's date at the end of its name.\"\"\"\nimport sys\nimport datetime\n\nDRY_RUN = True\n\nresolve = DaVinciResolveScript.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\n\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\n\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\ncurrent_name = timeline.GetName()\ntoday = datetime.datetime.now().strftime(\"%Y-%m-%d\")\nnew_name = f\"{current_name} ({today})\"\n\nif DRY_RUN:\n    print(f\"Would rename timeline from '{current_name}' to '{new_name}'\")\nelse:\n    if timeline.SetName(new_name):\n        print(f\"Timeline renamed to '{new_name}'\")\n    else:\n        print(f\"Failed to rename timeline: name not unique\")\n"
+    }
+   ]
+  },
+  {
+   "id": "fr-4",
+   "language": "fr",
+   "request": "Crée un bin « Musique » à la racine du Media Pool, sauf s'il existe déjà.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 3,
+   "seconds": 51.7,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.59
+    },
+    "models_at_once_gb": 3.59,
+    "ollama_processes_gb": 3.48
+   },
+   "search_by_meaning": true,
+   "checker": "refused",
+   "does_request": "no script",
+   "comment": "The three attempts call AddSubFolder on a bin instead of the Media Pool, although the function was listed under MediaPool.",
+   "script": "",
+   "refused_attempts": [
+    {
+     "seconds": 23.7,
+     "refusals": [
+      {
+       "line": 38,
+       "rule": "wrong_object",
+       "reason": "AddSubFolder does not belong to Folder, the object used here (root_folder). This function belongs to: MediaPool."
+      }
+     ],
+     "refused_script": "\"\"\"Create a folder named 'Musique' at the root of the Media Pool, unless it already exists.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\nmedia_pool = project.GetMediaPool()\nif not media_pool:\n    sys.exit(\"No media pool is available\")\n\nroot_folder = media_pool.GetRootFolder()\nif not root_folder:\n    sys.exit(\"No root folder in media pool\")\n\nfolder_name = \"Musique\"\nexisting_folder = None\nfor folder in root_folder.GetSubFolderList():\n    if folder.GetName() == folder_name:\n        existing_folder = folder\n        break\n\nif existing_folder:\n    if DRY_RUN:\n        print(f\"Folder '{folder_name}' already exists. Skipping creation.\")\n    else:\n        print(f\"Folder '{folder_name}' already exists. Skipping creation.\")\nelse:\n    if DRY_RUN:\n        print(f\"Would create folder '{folder_name}' at the root of the media pool.\")\n    else:\n        new_folder = root_folder.AddSubFolder(folder_name)\n        if new_folder:\n            print(f\"Folder '{folder_name}' created at the root of the media pool.\")\n        else:\n            print(f\"Failed to create folder '{folder_name}'.\")\n"
+    },
+    {
+     "seconds": 12.3,
+     "refusals": [
+      {
+       "line": 38,
+       "rule": "wrong_object",
+       "reason": "AddSubFolder does not belong to Folder, the object used here (root_folder). This function belongs to: MediaPool."
+      }
+     ],
+     "refused_script": "\"\"\"Create a folder named 'Musique' at the root of the Media Pool, unless it already exists.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\nmedia_pool = project.GetMediaPool()\nif not media_pool:\n    sys.exit(\"No media pool is available\")\n\nroot_folder = media_pool.GetRootFolder()\nif not root_folder:\n    sys.exit(\"No root folder in media pool\")\n\nfolder_name = \"Musique\"\nexisting_folder = None\nfor folder in root_folder.GetSubFolderList():\n    if folder.GetName() == folder_name:\n        existing_folder = folder\n        break\n\nif existing_folder:\n    if DRY_RUN:\n        print(f\"Folder '{folder_name}' already exists. Skipping creation.\")\n    else:\n        print(f\"Folder '{folder_name}' already exists. Skipping creation.\")\nelse:\n    if DRY_RUN:\n        print(f\"Would create folder '{folder_name}' at the root of the media pool.\")\n    else:\n        new_folder = root_folder.AddSubFolder(folder_name)\n        if new_folder:\n            print(f\"Folder '{folder_name}' created at the root of the media pool.\")\n        else:\n            print(f\"Failed to create folder '{folder_name}'.\")\n"
+    },
+    {
+     "seconds": 11.8,
+     "refusals": [
+      {
+       "line": 38,
+       "rule": "wrong_object",
+       "reason": "AddSubFolder does not belong to Folder, the object used here (root_folder). This function belongs to: MediaPool."
+      }
+     ],
+     "refused_script": "\"\"\"Create a folder named 'Musique' at the root of the Media Pool, unless it already exists.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\nmedia_pool = project.GetMediaPool()\nif not media_pool:\n    sys.exit(\"No media pool is available\")\n\nroot_folder = media_pool.GetRootFolder()\nif not root_folder:\n    sys.exit(\"No root folder in media pool\")\n\nfolder_name = \"Musique\"\nexisting_folder = None\nfor folder in root_folder.GetSubFolderList():\n    if folder.GetName() == folder_name:\n        existing_folder = folder\n        break\n\nif existing_folder:\n    if DRY_RUN:\n        print(f\"Folder '{folder_name}' already exists. Skipping creation.\")\n    else:\n        print(f\"Folder '{folder_name}' already exists. Skipping creation.\")\nelse:\n    if DRY_RUN:\n        print(f\"Would create folder '{folder_name}' at the root of the media pool.\")\n    else:\n        new_folder = root_folder.AddSubFolder(folder_name)\n        if new_folder:\n            print(f\"Folder '{folder_name}' created at the root of the media pool.\")\n        else:\n            print(f\"Failed to create folder '{folder_name}'.\")\n"
+    }
+   ]
+  },
+  {
+   "id": "fr-5",
+   "language": "fr",
+   "request": "Mets en orange tous les clips qui durent plus de 10 secondes.",
+   "clip_question_asked": true,
+   "clip_answer": "timeline",
+   "attempts": 1,
+   "seconds": 23.6,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.57
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "no",
+   "comment": "GetDuration is now offered and used, but the script counts tracks from 0, so it skips the highest one, and it assumes 30 frames per second.",
+   "script": "\"\"\"Mets en orange tous les clips qui durent plus de 10 secondes.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\n# Define the duration threshold in frames (10 seconds * 30 fps)\nthreshold_seconds = 10\nfps = 30  # Assuming 30 fps as default\nthreshold_frames = threshold_seconds * fps\n\n# Get all video tracks and iterate over items on them\nvideo_track_count = timeline.GetTrackCount(\"video\")\ntrack_items = []\n\nfor track_index in range(video_track_count):\n    items = timeline.GetItemListInTrack(\"video\", track_index)\n    track_items.extend(items)\n\n# Process each clip item\nfor item in track_items:\n    duration = item.GetDuration()\n    if duration > threshold_frames:\n        if DRY_RUN:\n            print(f\"Would set color to Orange for clip '{item.GetName()}' which lasts {duration} frames ({duration / fps:.1f} seconds).\")\n        else:\n            if item.SetClipColor(\"Orange\"):\n                print(f\"Set color to Orange for clip '{item.GetName()}' which lasts {duration} frames ({duration / fps:.1f} seconds).\")\n            else:\n                print(f\"Failed to set color to Orange for clip '{item.GetName()}'\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "en-1",
+   "language": "en",
+   "request": "Delete all the green markers on the current timeline.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 19.7,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 2.08
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "yes",
+   "comment": "The preview now lists each marker.",
+   "script": "\"\"\"Delete all the green markers on the current timeline.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\nmarkers = timeline.GetMarkers()\ngreen_markers = []\nfor frame, marker_info in markers.items():\n    if marker_info[\"color\"] == \"Green\":\n        green_markers.append(frame)\n\nif DRY_RUN:\n    for frame in green_markers:\n        print(f\"Would delete green marker at frame {frame}\")\nelif timeline.DeleteMarkersByColor(\"Green\"):\n    for frame in green_markers:\n        print(f\"Deleted green marker at frame {frame}\")\nelse:\n    print(\"Resolve refused to delete green markers\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "en-2",
+   "language": "en",
+   "request": "Lock every audio track of the current timeline.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 20.1,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.33
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "yes",
+   "comment": "",
+   "script": "\"\"\"Lock every audio track of the current timeline.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\naudio_track_count = timeline.GetTrackCount(\"audio\")\nfor i in range(1, audio_track_count + 1):\n    if DRY_RUN:\n        print(f\"Would lock audio track {i} of timeline '{timeline.GetName()}'\")\n    else:\n        if timeline.GetIsTrackLocked(\"audio\", i):\n            pass  # Already locked\n        else:\n            if timeline.SetTrackLock(\"audio\", i, True):\n                print(f\"Locked audio track {i} of timeline '{timeline.GetName()}'\")\n            else:\n                print(f\"Failed to lock audio track {i} of timeline '{timeline.GetName()}'\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "en-3",
+   "language": "en",
+   "request": "List the clips in the current bin that are not used in any timeline.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 28.7,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.57
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "no",
+   "comment": "Right approach, but it counts tracks from 0 and ignores audio tracks, so clips in use can be listed as unused.",
+   "script": "\"\"\"List the clips in the current bin that are not used in any timeline.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\nmedia_pool = project.GetMediaPool()\nfolder = media_pool.GetCurrentFolder()\nif not folder:\n    sys.exit(\"No bin is open\")\n\nclips_in_folder = folder.GetClipList() or []\nclips_in_any_timeline = []\n\n# Get all timeline items and collect their media pool items\ntimeline_items = project.GetTimelineCount()\nfor i in range(1, timeline_items + 1):\n    timeline = project.GetTimelineByIndex(i)\n    if not timeline:\n        continue\n    track_count = timeline.GetTrackCount(\"video\")\n    for track_idx in range(track_count):\n        items = timeline.GetItemListInTrack(\"video\", track_idx)\n        for item in items:\n            media_pool_item = item.GetMediaPoolItem()\n            if media_pool_item:\n                clips_in_any_timeline.append(media_pool_item.GetName())\n\n# Find clips not in any timeline\nclips_not_in_timeline = []\nfor clip in clips_in_folder:\n    clip_name = clip.GetName()\n    if clip_name not in clips_in_any_timeline:\n        clips_not_in_timeline.append(clip_name)\n\n# Output result\nif DRY_RUN:\n    print(f\"Would list {len(clips_not_in_timeline)} clips not used in any timeline:\")\n    for name in clips_not_in_timeline:\n        print(f\"Clip: {name}\")\nelse:\n    print(f\"{len(clips_not_in_timeline)} clips found that are not used in any timeline:\")\n    for name in clips_not_in_timeline:\n        print(f\"Clip: {name}\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "en-4",
+   "language": "en",
+   "request": "Duplicate the current timeline and add _v2 to the name of the copy.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 18.6,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.56
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "yes",
+   "comment": "",
+   "script": "\"\"\"Duplicate the current timeline and add _v2 to the name of the copy.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\noriginal_name = timeline.GetName()\nnew_name = original_name + \"_v2\"\n\nif not DRY_RUN:\n    duplicated_timeline = timeline.DuplicateTimeline(new_name)\n    if duplicated_timeline:\n        print(f\"Timeline duplicated and renamed to {new_name}\")\n    else:\n        print(f\"Failed to duplicate timeline\")\nelse:\n    print(f\"Would duplicate timeline '{original_name}' and rename to '{new_name}'\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "en-5",
+   "language": "en",
+   "request": "Put a blue marker on the timeline at every cut of video track 1, named after the clip that starts there.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 32.2,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.56
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "no",
+   "comment": "DANGEROUS. With DRY_RUN off, it still runs DetectSceneCuts, which cuts the timeline. Timeline.AddMarker is now offered but not used.",
+   "script": "\"\"\"Put a blue marker on the timeline at every cut of video track 1, named after the clip that starts there.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\n# Get the video track count and ensure video track 1 exists\nvideo_track_count = timeline.GetTrackCount(\"video\")\nif video_track_count < 1:\n    print(\"Video track 1 does not exist.\")\nelse:\n    # Get all items on video track 1\n    track_items = timeline.GetItemListInTrack(\"video\", 1)\n    if not track_items:\n        print(\"No clips found on video track 1.\")\n    else:\n        # Detect scene cuts\n        if DRY_RUN:\n            print(\"Would detect scene cuts on video track 1.\")\n        else:\n            if not timeline.DetectSceneCuts():\n                print(\"Failed to detect scene cuts on video track 1.\")\n            else:\n                # Iterate over each item on track 1 to find transitions\n                for item in track_items:\n                    start_frame = item.GetStart()\n                    end_frame = item.GetEnd()\n                    duration = item.GetDuration()\n                    # Check if this item is a cut (i.e., the next item starts immediately after)\n                    next_item = None\n                    for next_item_candidate in track_items:\n                        if next_item_candidate != item and next_item_candidate.GetStart() == start_frame + duration:\n                            next_item = next_item_candidate\n                            break\n                    if next_item:\n                        # Create a blue marker at the start of this item, named after the clip\n                        clip_name = item.GetName()\n                        if DRY_RUN:\n                            print(f\"Would add a blue marker at frame {start_frame} named '{clip_name}' on video track 1.\")\n                        else:\n                            if item.AddMarker(int(start_frame), \"Blue\", clip_name, \"\", 1):\n                                print(f\"Added blue marker at frame {start_frame} named '{clip_name}' on video track 1.\")\n                            else:\n                                print(f\"Failed to add blue marker at frame {start_frame} named '{clip_name}' on video track 1.\")\n",
+   "refused_attempts": []
+  }
+ ]
+}

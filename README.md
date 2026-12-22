@@ -32,6 +32,7 @@ Edit `config.json`. Git ignores it, so paths and machine-specific values stay lo
 | `resolve_app_path` | The Resolve application, used only to read its version. If empty, changes are still detected from the documentation. |
 | `ollama_url` | Address of Ollama |
 | `ollama_model` | Model name, as `ollama list` shows it. Change it here to compare models. |
+| `ollama_search_model` | Model for the search by meaning, `bge-m3`. If empty, the search uses words only. |
 
 Relative paths start at the folder that contains `config.json`.
 
@@ -82,7 +83,12 @@ and does not show the script.
 If the request says "clip" and it is not clear whether it is in a bin or in the timeline,
 the tool asks before writing. `--clip` answers in advance.
 
-**Accepted does not mean correct.** Read the script first: see the results in `evaluation/`.
+**For development only, not for assistants.** With `qwen3:4b-instruct`, the real score is
+3 of 10: ten new requests, tried once with the code frozen, gave 3 scripts that do what was
+asked, and 1 that does part of it. The checker accepted 9 of them, so **accepted does not mean
+correct**. Read every script first. See
+[the results](evaluation/results-requests-2-qwen3-4b-instruct.md). The notes were edited after
+that run.
 
 | To change | Edit |
 |---|---|
@@ -96,9 +102,25 @@ the tool asks before writing. `--clip` answers in advance.
 python3 -m evaluation.run
 ```
 
-This tries the 10 requests of `evaluation/requests.json` with the model in `config.json`,
-and saves one results file per model. Whether each script does what was asked must be
-judged by hand. Trying a request again replaces its result and its judgement.
+This tries the 10 requests of `evaluation/requests.json` with the models in `config.json`,
+and saves the scripts, times and memory use in one file per model. Whether each script does
+what was asked must be judged by hand. A judged result is never replaced: add
+`--label some-name` to try again. `--set requests-2` uses another set of requests.
+
+`python3 -m evaluation.search` compares the word search with the combined search in under a
+minute, without writing scripts.
+
+## How functions and notes are found
+
+Two rankings are merged: one by words, with a small French-English dictionary, and one by
+meaning, with `ollama_search_model`. The basics of each object (name, start, end, duration,
+source clip) are always added. At most 3 notes are given, the closest to the request.
+
+If Ollama or that model is not available, the word search is used alone, and the tool says so.
+
+The first search after building the index takes about 20 seconds more. The result is kept in
+`data_dir`, as numbers only. On an 8 GB Mac, Ollama loads one model at a time, so each request
+takes a few seconds more than with the word search alone.
 
 ## Checker
 

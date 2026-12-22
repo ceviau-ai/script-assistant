@@ -7,5 +7,6 @@
   "resolve_docs_path": "",
   "resolve_app_path": "",
   "ollama_url": "http://127.0.0.1:11434",
-  "ollama_model": ""
+  "ollama_model": "",
+  "ollama_search_model": "bge-m3"
 }

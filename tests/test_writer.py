@@ -16,6 +16,7 @@ from script_assistant.api_index import build_index, load_index
 from script_assistant.checker import check_script
 from script_assistant.clip_question import clip_places
 from script_assistant.config import Config, ConfigError, load_config
+from script_assistant.meaning_search import find_functions
 from script_assistant.ollama import ModelError, Reply
 from script_assistant.style_limits import STYLE_LIMITS
 from script_assistant.writer import (
@@ -46,6 +47,7 @@ class Case(unittest.TestCase):
             host="127.0.0.1", port=1, language="en", data_dir=self.folder,
             notes_dir=self.folder, resolve_docs_path=None, resolve_app_path=None,
             ollama_url="http://127.0.0.1:1", ollama_model="test-model",
+            ollama_search_model="",
         )
 
 
@@ -102,7 +104,11 @@ class LoopTest(Case):
 class PromptTest(Case):
     def prompt(self, request=REQUEST, places=frozenset()):
         return "\n".join(m["content"] for m in make_prompt(
-            self.config, self.index, request, places))
+            self.config, self.index, request, places)[0])
+
+    def choose(self, request, places=frozenset()):
+        found, _ = find_functions(self.config, self.index, request)
+        return choose_functions(self.index, request, found, places)
 
     def test_contents(self):
         (self.folder / "markers.md").write_text("# Marker note\nUse frames.", encoding="utf-8")
@@ -121,7 +127,7 @@ class PromptTest(Case):
         for request in ("SetSetting on the timeline", "get items in track of the timeline",
                         "append to timeline from the bin", "export the timeline", "start rendering",
                         "import a render preset"):
-            for function in choose_functions(self.index, request):
+            for function in self.choose(request):
                 self.assertEqual(function["status"], "current")
                 self.assertFalse(always_refused(function, self.index["types"]))
         prompt = self.prompt("append to timeline")
@@ -129,8 +135,8 @@ class PromptTest(Case):
         self.assertNotIn("AppendToTimeline([clips])", prompt)
 
     def test_objects_can_be_reached(self):
-        names = {(f["object"], f["name"]) for f in choose_functions(
-            self.index, "set the clip color", {"timeline"})}
+        names = {(f["object"], f["name"]) for f in self.choose(
+            "set the clip color", {"timeline"})}
         self.assertLessEqual({("Timeline", "GetItemListInTrack"), ("Project", "GetCurrentTimeline"),
                               ("Resolve", "GetCurrentProject")}, names)
 

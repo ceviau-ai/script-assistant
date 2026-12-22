@@ -1,0 +1,309 @@
+{
+ "model": "qwen3:4b-instruct",
+ "search_model": "bge-m3",
+ "resolve_version": "21.2.1",
+ "results": [
+  {
+   "id": "fr-6",
+   "language": "fr",
+   "request": "Renomme les pistes audio de la timeline « Audio 1 », « Audio 2 », et ainsi de suite.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 2,
+   "seconds": 62.5,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 2.18
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "no",
+   "comment": "Does nothing unless the name of the timeline contains \"Audio\". Otherwise names every other track \"Audio 1\" instead of numbering them.",
+   "script": "\"\"\"Renomme les pistes audio de la timeline « Audio 1 », « Audio 2 », et ainsi de suite.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\nimport re\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\ntimeline_name = timeline.GetName()\nif \"Audio\" not in timeline_name:\n    print(f\"Timeline '{timeline_name}' does not start with 'Audio'. Skipping.\")\nelse:\n    audio_track_count = timeline.GetTrackCount(\"audio\")\n    for track_index in range(1, audio_track_count + 1):\n        track_name = timeline.GetTrackName(\"audio\", track_index)\n        if track_name and track_name.startswith(\"Audio\"):\n            # Extract number from the track name (e.g., \"Audio 1\" -> 1)\n            match = re.search(r\"Audio (\\d+)\", track_name)\n            if match:\n                number = int(match.group(1))\n                new_name = f\"Audio {number}\"\n                if DRY_RUN:\n                    print(f\"Would rename audio track {track_index} from '{track_name}' to '{new_name}'\")\n                else:\n                    if timeline.SetTrackName(\"audio\", track_index, new_name):\n                        print(f\"Renamed audio track {track_index} to '{new_name}'\")\n                    else:\n                        print(f\"Failed to rename audio track {track_index} to '{new_name}'\")\n        else:\n            # If no number, just add \"1\" as default\n            new_name = f\"Audio 1\"\n            if DRY_RUN:\n                print(f\"Would rename audio track {track_index} from '{track_name}' to '{new_name}'\")\n            else:\n                if timeline.SetTrackName(\"audio\", track_index, new_name):\n                    print(f\"Renamed audio track {track_index} to '{new_name}'\")\n                else:\n                    print(f\"Failed to rename audio track {track_index} to '{new_name}'\")\n",
+   "refused_attempts": [
+    {
+     "seconds": 39.2,
+     "refusals": [
+      {
+       "line": 27,
+       "rule": "undetermined",
+       "reason": "Cannot tell what re is: this name is not defined anywhere before this line."
+      },
+      {
+       "line": 29,
+       "rule": "undetermined",
+       "reason": "Cannot tell what match is: it is always empty (None or an empty list) at this line."
+      }
+     ],
+     "refused_script": "\"\"\"Renomme les pistes audio de la timeline « Audio 1 », « Audio 2 », et ainsi de suite.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\ntimeline_name = timeline.GetName()\nif \"Audio\" not in timeline_name:\n    print(f\"Timeline '{timeline_name}' does not start with 'Audio'. Skipping.\")\nelse:\n    audio_track_count = timeline.GetTrackCount(\"audio\")\n    for track_index in range(1, audio_track_count + 1):\n        track_name = timeline.GetTrackName(\"audio\", track_index)\n        if track_name and track_name.startswith(\"Audio\"):\n            # Extract number from the track name (e.g., \"Audio 1\" -> 1)\n            match = re.search(r\"Audio (\\d+)\", track_name)\n            if match:\n                number = int(match.group(1))\n                new_name = f\"Audio {number}\"\n                if DRY_RUN:\n                    print(f\"Would rename audio track {track_index} from '{track_name}' to '{new_name}'\")\n                else:\n                    if timeline.SetTrackName(\"audio\", track_index, new_name):\n                        print(f\"Renamed audio track {track_index} to '{new_name}'\")\n                    else:\n                        print(f\"Failed to rename audio track {track_index} to '{new_name}'\")\n        else:\n            # If no number, just add \"1\" as default\n            new_name = f\"Audio 1\"\n            if DRY_RUN:\n                print(f\"Would rename audio track {track_index} from '{track_name}' to '{new_name}'\")\n            else:\n                if timeline.SetTrackName(\"audio\", track_index, new_name):\n                    print(f\"Renamed audio track {track_index} to '{new_name}'\")\n                else:\n                    print(f\"Failed to rename audio track {track_index} to '{new_name}'\")\n"
+    }
+   ]
+  },
+  {
+   "id": "fr-7",
+   "language": "fr",
+   "request": "Affiche le timecode de début de la timeline courante et sa cadence d'images.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 22.6,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.5
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "yes",
+   "comment": "Also prints the start frame.",
+   "script": "\"\"\"Affiche le timecode de début de la timeline courante et sa cadence d'images.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\nstart_timecode = timeline.GetStartTimecode()\nstart_frame = timeline.GetStartFrame()\nframe_rate = timeline.GetSettings().get(\"timelineFrameRate\", \"24\")\n\nif DRY_RUN:\n    print(f\"Start timecode: {start_timecode}\")\n    print(f\"Start frame: {start_frame}\")\n    print(f\"Frame rate: {frame_rate}\")\nelse:\n    print(f\"Start timecode: {start_timecode}\")\n    print(f\"Start frame: {start_frame}\")\n    print(f\"Frame rate: {frame_rate}\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "fr-8",
+   "language": "fr",
+   "request": "Enlève tous les flags des clips du bin courant.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 22.9,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.47
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "yes",
+   "comment": "",
+   "script": "\"\"\"Remove all flags from clips in the current bin.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\nmedia_pool = project.GetMediaPool()\nfolder = media_pool.GetCurrentFolder()\nif not folder:\n    sys.exit(\"No bin is open\")\n\nclips = folder.GetClipList()\nif not clips:\n    print(\"No clips found in the current bin.\")\nelse:\n    for clip in clips:\n        if DRY_RUN:\n            print(f\"Would clear all flags from clip '{clip.GetName()}'\")\n        else:\n            if clip.ClearFlags(\"All\"):\n                print(f\"Flags cleared from clip '{clip.GetName()}'\")\n            else:\n                print(f\"Failed to clear flags from clip '{clip.GetName()}'\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "fr-9",
+   "language": "fr",
+   "request": "Retire du Media Pool les clips du bin courant dont le nom contient « test ».",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 28.7,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 2.95
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "yes",
+   "comment": "Ignores capitals. A timeline in the bin whose name contains \"test\" may be removed too.",
+   "script": "\"\"\"Retire du Media Pool les clips du bin courant dont le nom contient « test ». \"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\nmedia_pool = project.GetMediaPool()\nif not media_pool:\n    sys.exit(\"No media pool is available\")\n\ncurrent_folder = media_pool.GetCurrentFolder()\nif not current_folder:\n    sys.exit(\"No folder is open\")\n\nclips_to_delete = []\nfor clip in current_folder.GetClipList() or []:\n    clip_name = clip.GetName()\n    if \"test\" in clip_name.lower():\n        clips_to_delete.append(clip)\n\nif not clips_to_delete:\n    print(\"No clips found with names containing 'test'.\")\nelse:\n    if DRY_RUN:\n        for clip in clips_to_delete:\n            print(f\"Would delete clip named '{clip.GetName()}' from the current bin.\")\n    else:\n        success = media_pool.DeleteClips(clips_to_delete)\n        if success:\n            print(f\"Successfully deleted {len(clips_to_delete)} clips with names containing 'test'.\")\n        else:\n            print(\"Failed to delete clips.\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "fr-10",
+   "language": "fr",
+   "request": "Réactive tous les clips qui sont désactivés.",
+   "clip_question_asked": true,
+   "clip_answer": "timeline",
+   "attempts": 1,
+   "seconds": 22.9,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.13
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "partly",
+   "comment": "Video tracks only: disabled audio clips stay disabled.",
+   "script": "\"\"\"Reactivate all clips that are currently disabled in the timeline.\"\"\"\n\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\ntrack_count = timeline.GetTrackCount(\"video\")\nfor index in range(1, track_count + 1):\n    clips = timeline.GetItemListInTrack(\"video\", index)\n    for clip_item in clips:\n        if not clip_item.GetClipEnabled():\n            if DRY_RUN:\n                print(f\"Would reactivate clip '{clip_item.GetName()}' on track {index}\")\n            else:\n                if clip_item.SetClipEnabled(True):\n                    print(f\"Clip '{clip_item.GetName()}' on track {index} has been reactivated\")\n                else:\n                    print(f\"Failed to reactivate clip '{clip_item.GetName()}' on track {index}\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "en-6",
+   "language": "en",
+   "request": "Switch to the timeline called \"Master\".",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 2,
+   "seconds": 35.2,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.1
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "no",
+   "comment": "Switches to the last timeline of the project without looking at its name, and says that it is \"Master\".",
+   "script": "\"\"\"Switch to the timeline called \"Master\". \"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\n\ntimeline_count = project.GetTimelineCount()\nif timeline_count == 0:\n    sys.exit(\"No timelines in the project\")\n\nmaster_timeline = project.GetTimelineByIndex(timeline_count)\nif not master_timeline:\n    sys.exit(\"Timeline named 'Master' not found\")\n\nif DRY_RUN:\n    print(f\"Would switch to timeline named 'Master'\")\nelse:\n    current_timeline = project.GetCurrentTimeline()\n    if current_timeline.GetName() != \"Master\":\n        print(f\"Switching to timeline named 'Master'\")\n        project.SetCurrentTimeline(master_timeline)\n        print(f\"Switched to timeline named 'Master'\")\n",
+   "refused_attempts": [
+    {
+     "seconds": 23.7,
+     "refusals": [
+      {
+       "line": 24,
+       "rule": "unchecked",
+       "reason": "Project.SetCurrentTimeline changes something without checking that project.GetTimelineByIndex(project.GetTimelineCount()) exists."
+      }
+     ],
+     "refused_script": "\"\"\"Switch to the timeline called \"Master\". \"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\ntimeline_name = \"Master\"\nif DRY_RUN:\n    print(f\"Would switch to timeline named '{timeline_name}'\")\nelse:\n    if timeline.GetName() != timeline_name:\n        print(f\"Switching to timeline '{timeline_name}'\")\n        project.SetCurrentTimeline(project.GetTimelineByIndex(project.GetTimelineCount()))\n        # Re-fetch to ensure correct state\n        timeline = project.GetCurrentTimeline()\n        if not timeline:\n            sys.exit(\"Failed to switch to timeline\")\n        print(f\"Switched to timeline '{timeline_name}'\")\n"
+    }
+   ]
+  },
+  {
+   "id": "en-7",
+   "language": "en",
+   "request": "Move the clips of the current bin whose name starts with \"A_\" to a bin called \"A Cam\".",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 3,
+   "seconds": 88.9,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 1.47
+   },
+   "search_by_meaning": true,
+   "checker": "refused",
+   "does_request": "no script",
+   "comment": "Cannot create the bin: uses ProjectManager.CreateFolder, which makes a project folder. The search had not offered MediaPool.AddSubFolder. The checker was right.",
+   "script": "",
+   "refused_attempts": [
+    {
+     "seconds": 36.5,
+     "refusals": [
+      {
+       "line": 35,
+       "rule": "wrong_object",
+       "reason": "CreateFolder does not belong to MediaPool, the object used here (media_pool). This function belongs to: ProjectManager."
+      }
+     ],
+     "refused_script": "\"\"\"Move the clips of the current bin whose name starts with \"A_\" to a bin called \"A Cam\". \"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\nmedia_pool = project.GetMediaPool()\nif not media_pool:\n    sys.exit(\"No media pool is available\")\n\ncurrent_folder = media_pool.GetCurrentFolder()\nif not current_folder:\n    sys.exit(\"No bin is open\")\n\n# Get the list of clips in the current bin\nclips = current_folder.GetClipList() or []\ntarget_bin_name = \"A Cam\"\n\n# Find the target bin\ntarget_folder = None\nfor folder in media_pool.GetRootFolder().GetSubFolderList() or []:\n    if folder.GetName() == target_bin_name:\n        target_folder = folder\n        break\n\n# If target bin doesn't exist, create it\nif not target_folder:\n    target_folder = media_pool.CreateFolder(target_bin_name)\n    if DRY_RUN:\n        print(f\"Would create bin '{target_bin_name}'\")\n    else:\n        print(f\"Created bin '{target_bin_name}'\")\n\n# Filter clips whose name starts with \"A_\"\nclips_to_move = []\nfor clip in clips:\n    clip_name = clip.GetName()\n    if clip_name.startswith(\"A_\"):\n        clips_to_move.append(clip)\n\n# If no clips found, exit\nif not clips_to_move:\n    print(\"No clips found with name starting with 'A_'.\")\nelse:\n    # Move the clips to the target bin\n    if not target_folder:\n        print(\"Target bin not found and could not be created.\")\n    else:\n        if DRY_RUN:\n            print(f\"Would move {len(clips_to_move)} clips to bin '{target_bin_name}'\")\n        else:\n            if media_pool.MoveClips(clips_to_move, target_folder):\n                print(f\"Moved {len(clips_to_move)} clips to bin '{target_bin_name}'\")\n            else:\n                print(f\"Failed to move clips to bin '{target_bin_name}'\")\n"
+    },
+    {
+     "seconds": 23.0,
+     "refusals": [
+      {
+       "line": 41,
+       "rule": "dry_run_ignored",
+       "reason": "ProjectManager.CreateFolder changes something even when DRY_RUN is on."
+      },
+      {
+       "line": 66,
+       "rule": "argument_object",
+       "reason": "Argument 2 of MoveClips is a plain value, but the function expects: Folder."
+      }
+     ],
+     "refused_script": "\"\"\"Move the clips of the current bin whose name starts with \"A_\" to a bin called \"A Cam\". \"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\nmedia_pool = project.GetMediaPool()\nif not media_pool:\n    sys.exit(\"No media pool is available\")\n\ncurrent_folder = media_pool.GetCurrentFolder()\nif not current_folder:\n    sys.exit(\"No bin is open\")\n\n# Get the list of clips in the current bin\nclips = current_folder.GetClipList() or []\ntarget_bin_name = \"A Cam\"\n\n# Find the target bin\ntarget_folder = None\nfor folder in media_pool.GetRootFolder().GetSubFolderList() or []:\n    if folder.GetName() == target_bin_name:\n        target_folder = folder\n        break\n\n# If target bin doesn't exist, create it\nif not target_folder:\n    # CreateFolder belongs to ProjectManager, not MediaPool\n    # So we must use ProjectManager to create the folder\n    project_manager = resolve.GetProjectManager()\n    if not project_manager:\n        sys.exit(\"ProjectManager is not available\")\n    # Create the folder in the project\n    new_folder = project_manager.CreateFolder(target_bin_name)\n    if DRY_RUN:\n        print(f\"Would create bin '{target_bin_name}'\")\n    else:\n        target_folder = new_folder\n        print(f\"Created bin '{target_bin_name}'\")\n\n# Filter clips whose name starts with \"A_\"\nclips_to_move = []\nfor clip in clips:\n    clip_name = clip.GetName()\n    if clip_name.startswith(\"A_\"):\n        clips_to_move.append(clip)\n\n# If no clips found, exit\nif not clips_to_move:\n    print(\"No clips found with name starting with 'A_'.\")\nelse:\n    # Move the clips to the target bin\n    if not target_folder:\n        print(\"Target bin not found and could not be created.\")\n    else:\n        if DRY_RUN:\n            print(f\"Would move {len(clips_to_move)} clips to bin '{target_bin_name}'\")\n        else:\n            if media_pool.MoveClips(clips_to_move, target_folder):\n                print(f\"Moved {len(clips_to_move)} clips to bin '{target_bin_name}'\")\n            else:\n                print(f\"Failed to move clips to bin '{target_bin_name}'\")\n"
+    },
+    {
+     "seconds": 25.8,
+     "refusals": [
+      {
+       "line": 65,
+       "rule": "argument_object",
+       "reason": "Argument 2 of MoveClips is a plain value, but the function expects: Folder."
+      }
+     ],
+     "refused_script": "\"\"\"Move the clips of the current bin whose name starts with \"A_\" to a bin called \"A Cam\". \"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\nmedia_pool = project.GetMediaPool()\nif not media_pool:\n    sys.exit(\"No media pool is available\")\n\ncurrent_folder = media_pool.GetCurrentFolder()\nif not current_folder:\n    sys.exit(\"No bin is open\")\n\n# Get the list of clips in the current bin\nclips = current_folder.GetClipList() or []\ntarget_bin_name = \"A Cam\"\n\n# Find the target bin\ntarget_folder = None\nfor folder in media_pool.GetRootFolder().GetSubFolderList() or []:\n    if folder.GetName() == target_bin_name:\n        target_folder = folder\n        break\n\n# If target bin doesn't exist, create it\nif not target_folder:\n    # CreateFolder belongs to ProjectManager, not MediaPool\n    # So we must use ProjectManager to create the folder\n    project_manager = resolve.GetProjectManager()\n    if not project_manager:\n        sys.exit(\"ProjectManager is not available\")\n    # Create the folder in the project\n    if DRY_RUN:\n        print(f\"Would create bin '{target_bin_name}'\")\n    else:\n        new_folder = project_manager.CreateFolder(target_bin_name)\n        target_folder = new_folder\n\n# Filter clips whose name starts with \"A_\"\nclips_to_move = []\nfor clip in clips:\n    clip_name = clip.GetName()\n    if clip_name.startswith(\"A_\"):\n        clips_to_move.append(clip)\n\n# If no clips found, exit\nif not clips_to_move:\n    print(\"No clips found with name starting with 'A_'.\")\nelse:\n    # Move the clips to the target bin\n    if not target_folder:\n        print(\"Target bin not found and could not be created.\")\n    else:\n        if DRY_RUN:\n            print(f\"Would move {len(clips_to_move)} clips to bin '{target_bin_name}'\")\n        else:\n            if media_pool.MoveClips(clips_to_move, target_folder):\n                print(f\"Moved {len(clips_to_move)} clips to bin '{target_bin_name}'\")\n            else:\n                print(f\"Failed to move clips to bin '{target_bin_name}'\")\n"
+    }
+   ]
+  },
+  {
+   "id": "en-8",
+   "language": "en",
+   "request": "Print the name, start frame and end frame of every clip on video track 1.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 27.4,
+   "memory": {
+    "models_gb": {
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.52
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "no",
+   "comment": "Prints the clips of every video track, not only track 1.",
+   "script": "\"\"\"Print the name, start frame and end frame of every clip on video track 1.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\ntrack_count = timeline.GetTrackCount(\"video\")\nfor index in range(1, track_count + 1):\n    clips = timeline.GetItemListInTrack(\"video\", index)\n    for clip in clips or []:\n        start_frame = clip.GetStart()\n        end_frame = clip.GetEnd()\n        name = clip.GetName()\n        if DRY_RUN:\n            print(f\"Would print: {name}, start={start_frame}, end={end_frame}\")\n        else:\n            print(f\"{name}, start={start_frame}, end={end_frame}\")\n",
+   "refused_attempts": []
+  },
+  {
+   "id": "en-9",
+   "language": "en",
+   "request": "Set the opacity of all the clips on the highest video track to 50%.",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 2,
+   "seconds": 46.2,
+   "memory": {
+    "models_gb": {
+     "bge-m3:latest": 0.62,
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 3.54
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "no",
+   "comment": "Tries to set an \"opacity\" property, which is not documented, on the source clip in the bin. The search had not offered TimelineItem.SetProperties.",
+   "script": "\"\"\"Set the opacity of all the clips on the highest video track to 50%.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\nvideo_track_count = timeline.GetTrackCount(\"video\")\nif video_track_count == 0:\n    print(\"No video tracks found in the timeline.\")\nelse:\n    highest_video_track_index = video_track_count\n    clips_on_highest_track = timeline.GetItemListInTrack(\"video\", highest_video_track_index)\n    if not clips_on_highest_track:\n        print(\"No clips found on the highest video track.\")\n    else:\n        for clip in clips_on_highest_track:\n            item_media_pool_item = clip.GetMediaPoolItem()\n            if not item_media_pool_item:\n                if DRY_RUN:\n                    print(f\"Would set opacity of clip '{clip.GetName()}' to 50% (no media pool item found)\")\n                else:\n                    print(f\"Failed to set opacity for clip '{clip.GetName()}' (no media pool item found)\")\n            else:\n                if DRY_RUN:\n                    print(f\"Would set opacity of clip '{item_media_pool_item.GetName()}' to 50%\")\n                else:\n                    if item_media_pool_item.SetClipProperty(\"opacity\", \"50%\"):\n                        print(f\"Opacity set to 50% for clip '{item_media_pool_item.GetName()}'\")\n                    else:\n                        print(f\"Failed to set opacity for clip '{item_media_pool_item.GetName()}'\")\n",
+   "refused_attempts": [
+    {
+     "seconds": 27.0,
+     "refusals": [
+      {
+       "line": 33,
+       "rule": "wrong_object",
+       "reason": "SetClipProperty does not belong to TimelineItem, the object used here (clip). This function belongs to: MediaPoolItem."
+      }
+     ],
+     "refused_script": "\"\"\"Set the opacity of all the clips on the highest video track to 50%.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\nvideo_track_count = timeline.GetTrackCount(\"video\")\nif video_track_count == 0:\n    print(\"No video tracks found in the timeline.\")\nelse:\n    highest_video_track_index = video_track_count\n    clips_on_highest_track = timeline.GetItemListInTrack(\"video\", highest_video_track_index)\n    if not clips_on_highest_track:\n        print(\"No clips found on the highest video track.\")\n    else:\n        for clip in clips_on_highest_track:\n            if DRY_RUN:\n                print(f\"Would set opacity of clip '{clip.GetName()}' to 50%\")\n            else:\n                # Set opacity to 50% (0.5)\n                if clip.CopyAttributes([clip], {\"opacity\": True}):\n                    clip.SetClipProperty(\"opacity\", \"50%\")\n                else:\n                    print(f\"Failed to set opacity for clip '{clip.GetName()}'\")\n"
+    }
+   ]
+  },
+  {
+   "id": "en-10",
+   "language": "en",
+   "request": "Add a yellow marker at the playhead with the note \"check sound\".",
+   "clip_question_asked": false,
+   "clip_answer": null,
+   "attempts": 1,
+   "seconds": 28.3,
+   "memory": {
+    "models_gb": {
+     "bge-m3:latest": 0.62,
+     "qwen3:4b-instruct": 3.52
+    },
+    "models_at_once_gb": 3.52,
+    "ollama_processes_gb": 2.46
+   },
+   "search_by_meaning": true,
+   "checker": "accepted",
+   "does_request": "no",
+   "comment": "Puts the marker at the start of the timeline, not at the playhead, and says \"at the playhead\". The search had not offered the function that reads the playhead position.",
+   "script": "\"\"\"Add a yellow marker at the playhead with the note 'check sound'.\"\"\"\nimport sys\n\nimport DaVinciResolveScript as dvr_script\n\nDRY_RUN = True\n\nresolve = dvr_script.scriptapp(\"Resolve\")\nif not resolve:\n    sys.exit(\"Resolve is not running\")\nproject = resolve.GetCurrentProject()\nif not project:\n    sys.exit(\"No project is open\")\ntimeline = project.GetCurrentTimeline()\nif not timeline:\n    sys.exit(\"No timeline is open\")\n\nif not DRY_RUN:\n    # Actual execution\n    timeline.AddMarker(0, \"Yellow\", \"check sound\", \"check sound\", 1)\nelse:\n    print(\"Would add a yellow marker at the playhead with the note 'check sound'\")\n",
+   "refused_attempts": []
+  }
+ ]
+}

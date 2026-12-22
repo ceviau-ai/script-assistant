@@ -241,7 +241,7 @@ class FilesTest(unittest.TestCase):
             host="127.0.0.1", port=1, language="en", data_dir=self.root / "data",
             notes_dir=self.root, resolve_docs_path=self.docs / "README.md",
             resolve_app_path=self.root / "Sample.app", ollama_url="http://127.0.0.1:1",
-            ollama_model="",
+            ollama_model="", ollama_search_model="",
         )
 
     def set_version(self, version):

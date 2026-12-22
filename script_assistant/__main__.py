@@ -19,6 +19,7 @@ from .api_search import search
 from .checker import check_script
 from .config import ConfigError, load_config
 from .i18n import TEXT
+from .meaning_search import find_functions
 from .ollama import ModelError
 from .server import create_server
 from .writer import ACCEPTED, MAX_ATTEMPTS, QUESTION, write_script
@@ -79,11 +80,16 @@ def run_search(config, request, limit):
         sys.exit("No API index yet. Run: python3 -m script_assistant index")
     if state == "outdated":
         print("Resolve or its documentation has changed. Rebuild the index to be sure.\n")
-    results = search(index, request, limit)
+    scores = {id(function): score
+              for score, function in search(index, request, len(index["functions"]))}
+    found, by_meaning = find_functions(config, index, request)
+    if not by_meaning:
+        print(TEXT[config.language]["words_only"], file=sys.stderr)
+    results = [(scores.get(id(function), 0), function) for function in found[:limit]]
     if not results:
         print("Nothing found.")
     for score, function in results:
-        print(f"{function['object']}.{function['name']}  [{function['status']}, score {score:g}]")
+        print(f"{function['object']}.{function['name']}  [{function['status']}, word score {score:g}]")
         for signature in function["signatures"]:
             print(f"    {signature['text']}  ({signature['source']}, {signature['status']})")
             if signature["description"]:
@@ -152,6 +158,8 @@ def run_write(config, request, clip=None):
     except (EOFError, KeyboardInterrupt):
         sys.exit(2)
 
+    if not result.by_meaning:
+        say(text["words_only"])
     say(text[result.status].format(attempts=len(result.attempts), limit=MAX_ATTEMPTS))
     if result.status == ACCEPTED:
         say()

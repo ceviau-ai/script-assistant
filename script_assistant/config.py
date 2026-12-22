@@ -25,10 +25,11 @@ class Config:
     resolve_app_path: Optional[Path]  # None until set; used to read the version
     ollama_url: str
     ollama_model: str  # empty until set
+    ollama_search_model: str  # empty: search by words only
 
 
 KEYS = tuple(Config.__dataclass_fields__)
-MAY_BE_EMPTY = ("resolve_docs_path", "resolve_app_path", "ollama_model")
+MAY_BE_EMPTY = ("resolve_docs_path", "resolve_app_path", "ollama_model", "ollama_search_model")
 
 
 def load_config(path=CONFIG_PATH):
@@ -86,4 +87,5 @@ def load_config(path=CONFIG_PATH):
         resolve_app_path=resolve(raw["resolve_app_path"]),
         ollama_url=raw["ollama_url"].rstrip("/"),
         ollama_model=raw["ollama_model"].strip(),
+        ollama_search_model=raw["ollama_search_model"].strip(),
     )

@@ -28,6 +28,7 @@ TEXT = {
         "refused": "ÉCHEC : aucun script utilisable. Le checker a refusé les {attempts} tentatives. "
                    "Reformuler la demande, ou l'envoyer au TD sans script.",
         "last_problems": "Raisons du dernier refus :",
+        "words_only": "Recherche par le sens indisponible : recherche par mots seulement.",
         "model_unset": "ollama_model est vide dans config.json.",
         "model_missing": "Ce modèle n'est pas installé dans Ollama. L'outil ne le télécharge pas",
         "model_unreachable": "Ollama ne répond pas. Vérifier qu'il est lancé",
@@ -61,6 +62,7 @@ TEXT = {
         "refused": "FAILED: no usable script. The checker refused all {attempts} attempts. "
                    "Reword the request, or send it to the TD without a script.",
         "last_problems": "Reasons for the last refusal:",
+        "words_only": "Search by meaning is unavailable: searching by words only.",
         "model_unset": "ollama_model is empty in config.json.",
         "model_missing": "This model is not installed in Ollama. The tool does not download it",
         "model_unreachable": "Ollama does not answer. Check that it is running",

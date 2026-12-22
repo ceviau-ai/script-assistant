@@ -10,6 +10,7 @@ CONTEXT = 8192  # tokens for the prompt and the answer; fits an 8 GB Mac
 MAX_ANSWER = 2000  # tokens; stops a model that repeats itself without end
 TEMPERATURE = 0.2
 TIMEOUT = 600  # seconds, for a slow machine that must first load the model
+SEARCH_TIMEOUT = 60  # seconds, before falling back to the word search
 
 
 class ModelError(Exception):
@@ -30,8 +31,7 @@ class Reply:
 def chat(config, messages):
     if not config.ollama_model:
         raise ModelError("model_unset")
-    body = json.dumps({
-        "model": config.ollama_model,
+    answer = _post(config, "/api/chat", config.ollama_model, {
         "messages": messages,
         "stream": False,
         # Without these two, Ollama silently drops the start of a long prompt.
@@ -40,27 +40,52 @@ def chat(config, messages):
         "options": {
             "num_ctx": CONTEXT, "num_predict": MAX_ANSWER, "temperature": TEMPERATURE,
         },
-    }).encode("utf-8")
-    request = Request(f"{config.ollama_url}/api/chat", data=body,
-                      headers={"Content-Type": "application/json"})
-    opener = build_opener(ProxyHandler({}))  # the server is local: never use a proxy
+    }, TIMEOUT)
     try:
-        with opener.open(request, timeout=TIMEOUT) as response:
-            answer = json.loads(response.read())
         text = answer["message"]["content"]
         complete = answer.get("done_reason") == "stop"
-    except HTTPError as error:
-        with error:
-            detail = error.read().decode("utf-8", "replace")[:300]
-        if error.code == 404:
-            raise ModelError("model_missing", config.ollama_model) from None
-        raise ModelError("model_failed", detail) from None
-    except TimeoutError:
-        raise ModelError("model_slow", f"{TIMEOUT} s") from None
-    except (URLError, HTTPException, OSError) as error:
-        raise ModelError("model_unreachable", config.ollama_url) from error
-    except (ValueError, KeyError, TypeError) as error:
+    except (KeyError, TypeError, AttributeError) as error:
         raise ModelError("model_failed", f"unexpected answer: {error}") from None
     if not isinstance(text, str):
         raise ModelError("model_failed", "unexpected answer")
     return Reply(text, complete)
+
+
+def embed(config, texts):
+    """Return one list of numbers per text, for the search by meaning."""
+    answer = _post(config, "/api/embed", config.ollama_search_model, {
+        "input": texts,
+        # Free its memory at once: on an 8 GB Mac, the writing model needs it.
+        "keep_alive": 0 if len(texts) == 1 else 30,
+    }, SEARCH_TIMEOUT)
+    try:
+        vectors = answer["embeddings"]
+        if len(vectors) == len(texts) and all(
+                isinstance(value, (int, float)) for vector in vectors for value in vector):
+            return vectors
+    except (KeyError, TypeError):
+        pass
+    raise ModelError("model_failed", "unexpected answer")
+
+
+def _post(config, path, model, values, timeout):
+    """Send one request to Ollama and return its answer. Raises ModelError."""
+    request = Request(f"{config.ollama_url}{path}",
+                      data=json.dumps({"model": model, **values}).encode("utf-8"),
+                      headers={"Content-Type": "application/json"})
+    opener = build_opener(ProxyHandler({}))  # the server is local: never use a proxy
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return json.loads(response.read())
+    except HTTPError as error:
+        with error:
+            detail = error.read().decode("utf-8", "replace")[:300]
+        if error.code == 404:
+            raise ModelError("model_missing", model) from None
+        raise ModelError("model_failed", detail) from None
+    except TimeoutError:
+        raise ModelError("model_slow", f"{timeout} s") from None
+    except (URLError, HTTPException, OSError) as error:
+        raise ModelError("model_unreachable", config.ollama_url) from error
+    except ValueError as error:
+        raise ModelError("model_failed", f"unexpected answer: {error}") from None
