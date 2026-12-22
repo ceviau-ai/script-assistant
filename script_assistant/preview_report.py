@@ -4,6 +4,7 @@ import re
 import textwrap
 
 from .preview_rules import danger
+from .preview_sentences import listed_objects, sentence
 from .preview_text import (
     CURRENT, DANGER, FAILED, OBJECTS, STOPPED, TEXT, UNCERTAIN,
 )
@@ -93,7 +94,8 @@ def _title(preview, text):
     if not preview.changes:
         return text["would"]
     key = "so_far" if preview.incomplete else "count"
-    return f"{text['would']}: {text[key].format(count=len(preview.changes))}"
+    return text["titled"].format(would=text["would"],
+                                 count=text[key].format(count=len(preview.changes)))
 
 
 # --- Changes ---------------------------------------------------------------------------
@@ -109,38 +111,87 @@ def _groups(changes, index, language):
     return groups.values()
 
 
-def _show_group(group, preview, index, language, everything):
+def describe(group, preview, index, language):
+    """What is known about one group of changes. The page and the report both use it."""
     text = TEXT[language]
     first = group[0]
     signature = _signature(index, first["owner"], first["name"])
     names = [arg["name"] for arg in signature["args"]] if signature else []
-    why = danger(first["name"], [_plain(arg) for arg in first["args"]])
-    mark = f">>> {DANGER[language][why]}: " if why else "- "
-
     shown = []
     for position, arg in enumerate(first["args"]):
         name = names[position] + " = " if position < len(names) else ""
         shown.append(name + _value(arg, language))
-    call = f"{first['owner']}.{first['name']}({', '.join(shown)})"
     where = sorted({change["line"] for change in group})
-    details = [text["lines"].format(lines=", ".join(map(str, where)))]
-    if len(group) > 1:
-        details.insert(0, text["times"].format(count=len(group)))
-    lines = ["", *_wrap(f"{mark}{call}  [{', '.join(details)}]", "  ", "      ")]
-    if signature and signature["description"]:
-        lines += _wrap(re.split(r"(?<=\.)\s", signature["description"])[0], "      ")
+    description = signature["description"] if signature else ""
+    into = ""
+    if "into" in first:
+        into = (f"{text['into']}: {_label(first['into'], language)}" if first["into"]
+                else text["into_unknown"])
+    return {
+        "sentence": sentence(group, names, language),
+        "danger": danger(first["name"], [_plain(arg) for arg in first["args"]]),
+        "call": f"{first['owner']}.{first['name']}({', '.join(shown)})",
+        "lines": text["lines"].format(lines=", ".join(map(str, where))),
+        "times": text["times"].format(count=len(group)) if len(group) > 1 else "",
+        "description": re.split(r"(?<=\.)\s", description)[0] if description else "",
+        "on": [_label(change["object"], language) for change in group],
+        "objects": [_label(label, language) for label in listed_objects(group)],
+        "into": into,
+        "notes": list(_notes(group, signature, preview, index, language)),
+    }
+
+
+def view(preview, index, language):
+    """The preview as plain values for the page. Same content as make_report()."""
+    text = TEXT[language]
+    place = text["place"].format(**preview.place) if preview.timeline is not None else ""
+    ran = not (preview.failed or preview.refusals)
+    changes = [describe(group, preview, index, language)
+               for group in _groups(preview.changes, index, language)] if ran else []
+    for change in changes:
+        change["danger"] = DANGER[language][change["danger"]] if change["danger"] else ""
+        change["on"] = [label for label in change["on"] if label]
+    return {
+        "title": text["title"],
+        "serious": text["sent_change"] if preview.sent_changes else "",
+        "place": [[text["project"], preview.project or text["none"]],
+                  [text["timeline"], preview.timeline or text["none"]],
+                  [text["time"], preview.at]],
+        "timeline_detail": place,
+        "valid": text["valid"],
+        "warning": text["incomplete"] if preview.incomplete else "",
+        "reasons": list(_reasons(preview, language)),
+        "summary": _title(preview, text) if ran else "",
+        "nothing": "" if preview.changes or not ran else
+                   text["nothing_so_far" if preview.incomplete else "nothing"],
+        "changes": changes,
+        "assumed": text["assumed"] if preview.changes else "",
+        "exit": text["exit"].format(**preview.exit) if preview.exit else "",
+        "said": [line for said in preview.said for line in said.splitlines() or [""]],
+        "sent": text["sent" if preview.finished or preview.stop else "sent_at_least"].format(
+            reads=preview.reads, changes=preview.sent_changes),
+    }
+
+
+def _show_group(group, preview, index, language, everything):
+    text = TEXT[language]
+    change = describe(group, preview, index, language)
+    why = change["danger"]
+    mark = f">>> {DANGER[language][why]}: " if why else "- "
+    details = ", ".join(part for part in (change["times"], change["lines"]) if part)
+    lines = ["", *_wrap(f"{mark}{change['call']}  [{details}]", "  ", "      ")]
+    if change["description"]:
+        lines += _wrap(change["description"], "      ")
 
     limit = len(group) if everything or why else SHOWN
-    for change in group[:limit]:
-        label = _label(change["object"], language)
+    for label in change["on"][:limit]:
         if label:
             lines += _wrap(f"{text['on']}: {label}", "      ", "        ")
     if len(group) > limit:
         lines.append("      " + text["more"].format(count=len(group) - limit))
-    if "into" in first:
-        lines += _wrap(f"{text['into']}: {_label(first['into'], language)}" if first["into"]
-                       else text["into_unknown"], "      ")
-    for note in _notes(group, signature, preview, index, language):
+    if change["into"]:
+        lines += _wrap(change["into"], "      ")
+    for note in change["notes"]:
         lines += _wrap(note, "      ")
     return lines
 

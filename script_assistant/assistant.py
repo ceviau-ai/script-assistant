@@ -1,0 +1,236 @@
+"""What the assistant page can do. The server only translates HTTP to these functions.
+
+There is no function that runs a script: the page writes, previews and sends to the TD.
+"""
+
+import json
+from datetime import datetime
+from threading import Lock
+
+from .api_index import INDEX_NAME, index_state, load_index
+from .clip_question import BIN, TIMELINE, clip_places
+from .i18n import TEXT
+from .jobs import Jobs
+from .ollama import ModelError, check_model
+from .page_text import PAGE
+from .preview import Preview, read_place, run_preview
+from .preview_report import view
+from .preview_text import FAILED
+from .store import (
+    BUSY, CANCELLED, ERROR, INTERRUPTED, MATCHES, NO_PREVIEW, QUESTION, QUEUED, READY, REFUSED,
+    REPLACED, SENT, WITHOUT_SCRIPT, Store, now,
+)
+from .writer import MAX_ATTEMPTS
+
+MAX_TEXT = 2000  # characters of a request or a comment
+NO_INDEX = {"functions": [], "types": {}, "objects": {}}
+
+
+class Refusal(Exception):
+    """The page cannot do this now. The message is shown to the user."""
+
+    def __init__(self, message, status=409):
+        super().__init__(message)
+        self.status = status
+
+
+class Assistant:
+    """jobs, place and check are only changed by the tests."""
+
+    def __init__(self, config, jobs=Jobs, place=read_place, check=check_model):
+        self.config = config
+        self.store = Store(config.data_dir)
+        self.store.recover()
+        self.jobs = jobs(config, self.store)
+        self.place, self.check = place, check
+        self.resolve_lock = Lock()
+        self.index_lock = Lock()
+        self.index, self.index_time = None, None
+
+    def close(self):
+        self.jobs.close()
+
+    # --- Actions --------------------------------------------------------------------
+
+    def create(self, user, values):
+        """A new request. With "replaces", it takes the place of one that was not sent."""
+        text = self._text(user, values.get("text"), "bad_text", 1)
+        replaces = values.get("replaces")
+        if replaces is not None:
+            old = self._get(user, replaces)
+            if old["status"] in BUSY:
+                raise Refusal(PAGE[user.language]["bad_state"])
+        status = QUESTION if clip_places(text) is None else QUEUED
+        number = self.store.create(user, text, None, status, replaces)
+        if replaces is not None:
+            self.store.move(replaces, [QUESTION, READY, *WITHOUT_SCRIPT], REPLACED)
+        if status == QUEUED:
+            self.jobs.add(number)
+        return number
+
+    def answer(self, user, number, values):
+        self._get(user, number)
+        if values.get("clip") not in (BIN, TIMELINE):
+            raise Refusal(PAGE[user.language]["bad_request"], 400)
+        self._move(user, number, [QUESTION], QUEUED, clip=values["clip"])
+        self.jobs.add(number)
+
+    def cancel(self, user, number, values):
+        self._get(user, number)
+        self.jobs.cancel(number)
+
+    def preview_again(self, user, number, values):
+        self._get(user, number)
+        self._move(user, number, [READY, NO_PREVIEW], QUEUED)
+        self.jobs.add(number)
+
+    def send(self, user, number, values):
+        """Save the request for the TD, with its script, preview and the user's answer."""
+        text = PAGE[user.language]
+        row = self._get(user, number)
+        comment = self._text(user, values.get("comment", ""), "bad_comment", 0)
+        if values.get("without_script") is True:
+            self._move(user, number, WITHOUT_SCRIPT, SENT, sent=now(), comment=comment)
+            return
+        if row["status"] != READY:
+            raise Refusal(text["bad_state"])
+        if values.get("matches") not in MATCHES:
+            raise Refusal(text["answer_first"], 400)
+        if values.get("preview") != row["preview_id"]:  # the page showed another one
+            raise Refusal(text["bad_state"])
+        self._check_place(user, Preview(**self.store.preview(row["preview_id"])))
+        self._move(user, number, [READY], SENT, sent=now(), sent_script=row["script_id"],
+                   matches=values["matches"], comment=comment)
+
+    def _check_place(self, user, before):
+        """The preview is only valid for its project and timeline."""
+        text = PAGE[user.language]
+        with self.resolve_lock:
+            current = self.place(self.config, self._index() or NO_INDEX)
+        if not current.finished:
+            raise Refusal(text["place_unknown"].format(
+                reason=self._resolve_problem(current, user.language)))
+        if not before.same_place(current):
+            raise Refusal(text["place_changed"].format(
+                old_project=before.project, old_timeline=before.timeline or text["none"],
+                project=current.project or text["none"],
+                timeline=current.timeline or text["none"]))
+
+    def _get(self, user, number):
+        row = self.store.get(number, user.id) if type(number) is int else None
+        if row is None:
+            raise Refusal(PAGE[user.language]["not_found"], 404)
+        return row
+
+    def _move(self, user, number, expected, status, **values):
+        if not self.store.move(number, expected, status, **values):
+            raise Refusal(PAGE[user.language]["bad_state"])
+
+    def _text(self, user, value, message, shortest):
+        value = value.strip() if isinstance(value, str) else None
+        if value is None or not shortest <= len(value) <= MAX_TEXT:
+            raise Refusal(PAGE[user.language][message].format(limit=MAX_TEXT), 400)
+        return value
+
+    def _index(self):
+        """The index is large: it is only read again when its file changes."""
+        with self.index_lock:
+            try:
+                time = (self.config.data_dir / INDEX_NAME).stat().st_mtime_ns
+            except OSError:
+                return None
+            if time != self.index_time:
+                self.index, self.index_time = load_index(self.config), time
+            return self.index
+
+    # --- What the page shows -----------------------------------------------------------
+
+    def problems(self, user):
+        """What must be fixed before the tool can work, in plain words."""
+        found = []
+        index = self._index()
+        state = index_state(self.config, index)
+        if state == "missing":
+            found.append(PAGE[user.language]["errors"]["index_missing"])
+        elif state == "outdated":
+            found.append(PAGE[user.language]["health_outdated"])
+        try:
+            self.check(self.config)
+        except ModelError as error:
+            found.append(self._message(error.key, error.detail, user.language))
+        with self.resolve_lock:
+            place = self.place(self.config, index or NO_INDEX)
+        if not place.finished or place.project_id is None:
+            found.append(self._resolve_problem(place, user.language))
+        return found
+
+    def _resolve_problem(self, place, language):
+        key = place.failed or ("timed_out" if place.timed_out else "no_project")
+        return self._message(key, place.detail, language)
+
+    def _message(self, key, detail, language):
+        """Errors come from the page, the model or the preview, each with its own text."""
+        for texts in (PAGE[language]["errors"], FAILED[language], TEXT[language]):
+            if key in texts:
+                return texts[key] + (f" ({detail})" if detail else "")
+        return f"{key} {detail}".strip()
+
+    def listing(self, user):
+        text = PAGE[user.language]
+        result = []
+        for row in self.store.list(user.id):
+            flag = ""
+            if row["status"] == SENT:
+                flag = text["flags"].get(row["matches"] if row["sent_script"] else "none", "")
+            result.append({"id": row["id"], "text": row["text"], "status": row["status"],
+                           "label": text["status"][row["status"]], "flag": flag,
+                           "time": row["created"][:16], "busy": row["status"] in BUSY})
+        return result
+
+    def show(self, user, number):
+        row = self._get(user, number)
+        text = PAGE[user.language]
+        status = row["status"]
+        result = {
+            "id": row["id"], "text": row["text"], "clip": row["clip"], "status": status,
+            "busy": status in BUSY, "cancelling": self.jobs.cancelling(number),
+            "progress": "", "title": "", "message": "", "error": "", "reasons": [],
+            "words_only": text["words_only"] if row["words_only"] else "",
+            "code": "", "preview": None, "preview_id": row["preview_id"], "sent": None,
+            "can_send": status == READY, "can_send_without": status in WITHOUT_SCRIPT,
+            "can_preview": status in (READY, NO_PREVIEW), "can_change": status not in BUSY,
+        }
+        if status in BUSY:
+            started = datetime.fromisoformat(row["updated"])
+            result["seconds"] = max(0, int((datetime.now().astimezone() - started)
+                                           .total_seconds()))
+            step = "searching" if status == "writing" and not row["attempt"] else status
+            result["progress"] = text["progress"][step].format(
+                attempt=row["attempt"], limit=MAX_ATTEMPTS)
+            return result
+        if row["error"]:
+            result["error"] = self._message(row["error"], row["error_detail"], user.language)
+        if status == REFUSED:
+            result["title"] = text["refused_title"]
+            result["message"] = text["refused_text"].format(limit=MAX_ATTEMPTS)
+            result["reasons"] = [
+                (f"{text['line']} {problem['line']}: " if problem["line"] else "")
+                + problem["reason"][user.language] for problem in json.loads(row["problems"])]
+        elif status == NO_PREVIEW:
+            result["title"], result["message"] = text["no_preview_title"], text["no_preview_text"]
+        elif status in (ERROR, CANCELLED, INTERRUPTED):
+            result["title"], result["message"] = text["stopped_title"], text["stopped_text"]
+        elif status == REPLACED:
+            result["message"] = text["replaced_text"]
+        with_script = status != SENT or row["sent_script"]
+        if row["script_id"] and with_script:
+            result["code"] = self.store.script(row["script_id"])
+        if row["preview_id"] and with_script:
+            result["preview"] = view(Preview(**self.store.preview(row["preview_id"])),
+                                     self._index() or NO_INDEX, user.language)
+        if status == SENT:
+            result["error"] = ""
+            template = text["sent_script" if row["sent_script"] else "sent_no_script"]
+            result["sent"] = {"message": template.format(time=row["sent"][:16]),
+                              "matches": row["matches"], "comment": row["comment"]}
+        return result

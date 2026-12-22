@@ -10,6 +10,7 @@ TEXT = {
         "incomplete": "INCOMPLÈTE OU INCERTAINE : NE PAS APPROUVER CETTE PREVIEW TELLE QUELLE",
         "line": "Ligne {line}", "request": "LA DEMANDE",
         "would": "CE QUE LE SCRIPT FERAIT VRAIMENT", "count": "{count} changement(s)",
+        "titled": "{would} : {count}",
         "so_far": "au moins {count} changement(s), voir l'avertissement en haut",
         "nothing": "Rien ne changerait.",
         "nothing_so_far": "Aucun changement noté avant l'arrêt. Cela ne veut pas dire que rien "
@@ -50,6 +51,7 @@ TEXT = {
         "incomplete": "INCOMPLETE OR UNCERTAIN: DO NOT APPROVE THIS PREVIEW AS IT IS",
         "line": "Line {line}", "request": "THE REQUEST",
         "would": "WHAT THE SCRIPT WOULD REALLY DO", "count": "{count} change(s)",
+        "titled": "{would}: {count}",
         "so_far": "at least {count} change(s), see the warning at the top",
         "nothing": "Nothing would change.",
         "nothing_so_far": "No change was recorded before it stopped. This does not mean that "

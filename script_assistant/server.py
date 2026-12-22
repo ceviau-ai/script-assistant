@@ -1,17 +1,42 @@
-"""Local web server."""
+"""Local web server. It only answers this computer.
 
+Pages:  /  the assistant page      /status  the configuration
+Data:   /api/...  JSON, only for the assistant page
+"""
+
+import json
+import re
+import socket
+import sys
+import traceback
 from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import ip_address
 from pathlib import Path
 from string import Template
 from threading import Lock
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 from .api_docs import DocsError
 from .api_index import create_index, index_state, load_index
+from .assistant import MAX_TEXT, Assistant, Refusal
+from .config import ConfigError
 from .i18n import TEXT
+from .identity import current_user, remember_language
+from .page_text import PAGE
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+FILES = {"/app.js": "text/javascript", "/style.css": "text/css"}
+MAX_BODY = 64 * 1024  # bytes
+# The page loads nothing from elsewhere, and no other page can show it in a frame.
+SECURITY = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
+                               "connect-src 'self'; form-action 'self'; base-uri 'none'; "
+                               "frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Cache-Control": "no-store",
+}
 
 
 def index_status(config, text):
@@ -52,49 +77,170 @@ def render_status(config, lang, error=""):
     return page.substitute(labels, lang=lang, rows=rows, message=message)
 
 
-def create_server(config):
+def render_assistant(user):
+    text = PAGE[user.language]
+    page = Template((WEB_DIR / "assistant.html").read_text(encoding="utf-8"))
+    return page.substitute(
+        lang=user.language, notice=escape(text["notice"]), settings=escape(text["settings"]),
+        user=escape(f"{user.name} · {text['roles'][user.role]}"),
+        labels=escape(json.dumps({**text, "max_text": MAX_TEXT}, ensure_ascii=False)))
+
+
+def local_address(host):
+    """The address to listen on. Raises ConfigError if other computers could reach it."""
+    try:
+        address = socket.gethostbyname(host)
+    except OSError as error:
+        raise ConfigError(f"host {host!r} is not a known address: {error}") from None
+    if not ip_address(address).is_loopback:
+        raise ConfigError(f"host is {host!r}, which other computers could reach. There is no "
+                          "login yet: use 127.0.0.1.")
+    return address
+
+
+class Server(ThreadingHTTPServer):
+    assistant = None
+
+    def server_close(self):
+        super().server_close()
+        if self.assistant:
+            self.assistant.close()
+
+
+def create_server(config, assistant=Assistant):
     index_lock = Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
-            url = urlsplit(self.path)
-            if url.path != "/":
-                self.send_error(404)
-                return
-            self.send_page(render_status(config, self.language(url)))
+            self.answer(self.get)
 
         def do_POST(self):
+            self.answer(self.post)
+
+        def answer(self, action):
+            """Refuse what does not come from this page, then answer."""
             url = urlsplit(self.path)
-            if url.path != "/index":
-                self.send_error(404)
+            self.user = current_user(config, self.headers, url.query)
+            if not self.own_host():
+                self.send_error(403)
                 return
-            # Refuse forms sent by other websites open in the same browser.
+            try:
+                action(url)
+            except Refusal as refusal:
+                self.send_json({"error": str(refusal)}, refusal.status)
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the page was closed
+            except Exception:
+                traceback.print_exc(file=sys.stderr)
+                self.send_json({"error": PAGE[self.user.language]["errors"]["unexpected"]}, 500)
+
+        def own_host(self):
+            """Another website could use a name that leads to this computer."""
+            try:
+                name = urlsplit(f"//{self.headers.get('Host', '')}").hostname
+                return name == "localhost" or ip_address(name or "").is_loopback
+            except ValueError:
+                return False
+
+        def get(self, url):
+            if url.path == "/":
+                self.send_body(render_assistant(self.user))
+            elif url.path == "/status":
+                self.send_body(render_status(config, self.user.language))
+            elif url.path in FILES:
+                self.send_body((WEB_DIR / url.path[1:]).read_text(encoding="utf-8"),
+                               kind=FILES[url.path])
+            elif url.path == "/api/requests":
+                self.send_json({"requests": server.assistant.listing(self.user)})
+            elif url.path == "/api/problems":
+                self.send_json({"problems": server.assistant.problems(self.user)})
+            elif re.fullmatch(r"/api/requests/\d{1,15}", url.path):
+                number = int(url.path.rsplit("/", 1)[1])
+                self.send_json(server.assistant.show(self.user, number))
+            else:
+                self.send_error(404)
+
+        def post(self, url):
+            # Refuse what other websites open in the same browser could send.
             origin = self.headers.get("Origin")
             if origin and urlsplit(origin).netloc != self.headers.get("Host"):
                 self.send_error(403)
+            elif url.path == "/index":
+                self.build_index()
+            elif url.path.startswith("/api/"):
+                self.post_api(url.path)
+            else:
+                self.send_error(404)
+
+        def post_api(self, path):
+            if self.headers.get_content_type() != "application/json":
+                self.send_error(415)  # a form of another website cannot send this type
                 return
-            lang = self.language(url)
+            values = self.read_json()
+            assistant = server.assistant
+            if path == "/api/requests":
+                number = assistant.create(self.user, values)
+            else:
+                match = re.fullmatch(r"/api/requests/(\d{1,15})/(answer|cancel|preview|send)", path)
+                if not match:
+                    self.send_error(404)
+                    return
+                number = int(match[1])
+                action = {"answer": assistant.answer, "cancel": assistant.cancel,
+                          "preview": assistant.preview_again, "send": assistant.send}[match[2]]
+                action(self.user, number, values)
+            self.send_json(assistant.show(self.user, number))
+
+        def read_json(self):
+            refusal = Refusal(PAGE[self.user.language]["bad_request"], 400)
+            try:
+                length = int(self.headers.get("Content-Length", 0))
+                if not 0 <= length <= MAX_BODY:
+                    raise refusal
+                values = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError:
+                raise refusal from None
+            if not isinstance(values, dict):
+                raise refusal
+            return values
+
+        def build_index(self):
             try:
                 with index_lock:
                     create_index(config)
             except DocsError as error:
-                self.send_page(render_status(config, lang, str(error)), 500)
+                self.send_body(render_status(config, self.user.language, str(error)), 500)
                 return
             self.send_response(303)
-            self.send_header("Location", f"/?lang={lang}")
+            self.send_header("Location", f"/status?lang={self.user.language}")
             self.send_header("Content-Length", "0")
             self.end_headers()
 
-        def language(self, url):
-            lang = parse_qs(url.query).get("lang", [config.language])[0]
-            return lang if lang in TEXT else config.language
+        def send_json(self, values, status=200):
+            self.send_body(json.dumps(values, ensure_ascii=False), status, "application/json")
 
-        def send_page(self, page, status=200):
-            body = page.encode("utf-8")
+        def send_body(self, text, status=200, kind="text/html"):
+            body = text.encode("utf-8")
             self.send_response(status)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", f"{kind}; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            for name, value in SECURITY.items():
+                self.send_header(name, value)
+            if kind == "text/html":
+                self.send_header("Set-Cookie", remember_language(self.user.language))
             self.end_headers()
             self.wfile.write(body)
 
-    return ThreadingHTTPServer((config.host, config.port), Handler)
+        def log_request(self, code="-", size="-"):
+            """The page asks for news every second: only problems are worth a line."""
+            if isinstance(code, int) and code >= 400:
+                super().log_request(code, size)
+
+    server = Server((local_address(config.host), config.port), Handler)
+    try:
+        # Only now: a second copy of the program must not touch the requests of the first.
+        server.assistant = assistant(config)
+    except Exception:
+        server.server_close()
+        raise
+    return server

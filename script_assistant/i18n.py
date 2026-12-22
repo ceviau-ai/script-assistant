@@ -2,6 +2,7 @@
 
 TEXT = {
     "fr": {
+        "back": "Retour aux demandes",
         "intro": "Le serveur fonctionne. Voici l'état de la configuration.",
         "setting": "Élément",
         "state": "État",
@@ -36,6 +37,7 @@ TEXT = {
         "model_failed": "Ollama a renvoyé une erreur",
     },
     "en": {
+        "back": "Back to the requests",
         "intro": "The server is running. Here is the state of the configuration.",
         "setting": "Item",
         "state": "State",

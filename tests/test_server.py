@@ -39,9 +39,9 @@ class ServerTest(unittest.TestCase):
 
     def test_languages(self):
         url = self.start(self.config())
-        self.assertIn('<html lang="fr">', self.get(url + "/"))
-        self.assertIn('<html lang="en">', self.get(url + "/?lang=en"))
-        self.assertIn('<html lang="fr">', self.get(url + "/?lang=xx"))
+        self.assertIn('<html lang="fr">', self.get(url + "/status"))
+        self.assertIn('<html lang="en">', self.get(url + "/status?lang=en"))
+        self.assertIn('<html lang="fr">', self.get(url + "/status?lang=xx"))
 
     def test_unknown_page(self):
         with self.assertRaises(HTTPError) as caught:
@@ -50,7 +50,7 @@ class ServerTest(unittest.TestCase):
         caught.exception.close()
 
     def test_values_are_escaped(self):
-        page = self.get(self.start(self.config(ollama_model="<b>x</b>")))
+        page = self.get(self.start(self.config(ollama_model="<b>x</b>")) + "/status")
         self.assertIn("&lt;b&gt;x&lt;/b&gt;", page)
 
     def test_status(self):
@@ -70,7 +70,7 @@ class ServerTest(unittest.TestCase):
         docs = self.folder / "docs.md"
         docs.write_text("Widget\n  Spin(speed) --> Bool # Spins.\n", encoding="utf-8")
         url = self.start(self.config(resolve_docs_path=docs))
-        self.assertIn(TEXT["en"]["index_missing"], self.get(url + "/?lang=en"))
+        self.assertIn(TEXT["en"]["index_missing"], self.get(url + "/status?lang=en"))
         with self.post(url + "/index?lang=en", Origin=url) as response:
             page = response.read().decode("utf-8")  # follows the redirect
         self.assertIn(TEXT["en"]["current"], page)

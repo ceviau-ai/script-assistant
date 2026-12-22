@@ -114,10 +114,11 @@ class Result:
     by_meaning: bool = True  # False if only the word search could be used
 
 
-def write_script(config, index, request, clip=None, ask=chat):
+def write_script(config, index, request, clip=None, ask=chat, progress=lambda attempt: None):
     """clip is the assistant's answer to the "clip" question: "bin", "timeline" or None.
 
     ask(config, messages) returns an ollama.Reply. Raises ollama.ModelError.
+    progress(number) is called before each attempt.
     """
     places = {clip} if clip else clip_places(request)
     if places is None:
@@ -125,7 +126,8 @@ def write_script(config, index, request, clip=None, ask=chat):
     prompt, by_meaning = make_prompt(config, index, request, places)
     messages = prompt
     attempts = []
-    for _ in range(MAX_ATTEMPTS):
+    for number in range(1, MAX_ATTEMPTS + 1):
+        progress(number)
         started = time.monotonic()
         reply = ask(config, messages)
         script, problems = check_reply(reply, index)

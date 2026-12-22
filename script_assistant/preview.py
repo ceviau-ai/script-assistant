@@ -12,9 +12,11 @@ from datetime import datetime
 from pathlib import Path
 from threading import Timer
 
+from .cancel import stoppable
 from .checker import check_script
 
 TIME_LIMIT = 60  # seconds
+PLACE_LIMIT = 15  # seconds, only to read which project and timeline are open
 CHILD = (sys.executable, "-m", "script_assistant.preview_child")
 LIBRARY = "Contents/Libraries/Fusion/fusionscript.so"  # inside Resolve on macOS
 
@@ -45,10 +47,22 @@ class Preview:
     sent_changes: int = 0
 
     @property
+    def usable(self):
+        """It ran in an open project, so there is something to compare with the request."""
+        return not (self.failed or self.refusals) and self.project_id is not None
+
+    def same_place(self, other):
+        return (self.project_id, self.timeline_id) == (other.project_id, other.timeline_id)
+
+    @property
     def incomplete(self):
         """It must not be approved as it is."""
         return bool(self.failed or self.refusals or self.uncertain or self.stop or self.crash
                     or self.timed_out or not self.finished)
+
+
+def now():
+    return datetime.now().astimezone().isoformat(" ", "seconds")
 
 
 def module_paths(config):
@@ -61,14 +75,26 @@ def module_paths(config):
 
 def run_preview(config, index, source, request, limit=TIME_LIMIT, only_project=None, child=CHILD):
     """child is only changed by the tests, to use a fake Resolve."""
-    preview = Preview(request, datetime.now().astimezone().isoformat(" ", "seconds"), limit=limit)
+    preview = Preview(request, now(), limit=limit)
     text = source.decode("utf-8", "replace") if isinstance(source, bytes) else source
     preview.refusals = check_script(source, index)
     if preview.refusals:
         return preview
 
-    job = {"source": text.lstrip("\ufeff"), "index": index, "only_project": only_project,
-           **module_paths(config)}
+    run_child({"source": text.lstrip("\ufeff"), "index": index, "only_project": only_project,
+               **module_paths(config)}, preview, child)
+    return preview
+
+
+def read_place(config, index, limit=PLACE_LIMIT, child=CHILD):
+    """Which project and timeline are open now. No script runs."""
+    preview = Preview("", now(), limit=limit)
+    run_child({"source": None, "index": index, **module_paths(config)}, preview, child)
+    return preview
+
+
+def run_child(job, preview, child):
+    """Run the job in its own process, and add what it says to the preview."""
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(
             child, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
@@ -78,20 +104,21 @@ def run_preview(config, index, source, request, limit=TIME_LIMIT, only_project=N
             preview.timed_out = True
             process.kill()
 
-        timer = Timer(limit, stop)
+        timer = Timer(preview.limit, stop)
         timer.start()
         try:
-            try:
-                process.stdin.write(json.dumps(job).encode("utf-8"))
-                process.stdin.close()
-            except BrokenPipeError:
-                pass
-            for line in process.stdout:
+            with stoppable(process.kill):
                 try:
-                    event = json.loads(line)
-                except ValueError:  # cut by the time limit
-                    continue
-                add_event(preview, event)
+                    process.stdin.write(json.dumps(job).encode("utf-8"))
+                    process.stdin.close()
+                except BrokenPipeError:
+                    pass
+                for line in process.stdout:
+                    try:
+                        event = json.loads(line)
+                    except ValueError:  # cut by the time limit
+                        continue
+                    add_event(preview, event)
         finally:
             timer.cancel()
             process.kill()
@@ -104,7 +131,6 @@ def run_preview(config, index, source, request, limit=TIME_LIMIT, only_project=N
             errors.seek(0)
             preview.failed = "ended"
             preview.detail = errors.read().decode("utf-8", "replace").strip()[-500:]
-    return preview
 
 
 def add_event(preview, event):

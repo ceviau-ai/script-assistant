@@ -73,8 +73,11 @@ def script_line(error):
 
 
 def run_job(job, emit, connect, halt):
-    """Run the script. halt() must end it at once, without returning."""
-    if check_script(job["source"], job["index"]):  # already checked by preview.py
+    """Run the script. halt() must end it at once, without returning.
+
+    Without a script, only say which project and timeline are open.
+    """
+    if job["source"] is not None and check_script(job["source"], job["index"]):  # already checked by preview.py
         emit({"kind": "failed", "code": "refused"})
         return
     try:
@@ -96,6 +99,9 @@ def run_job(job, emit, connect, halt):
 
     gate = Gate(job["index"], emit, halt)
     resolve = gate.begin(real, job.get("only_project"))
+    if job["source"] is None:
+        gate.end()
+        return
     try:
         exec(compile_script(job["source"]), make_globals(resolve, say))
     except SystemExit as error:

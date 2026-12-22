@@ -4,10 +4,12 @@ Describe a DaVinci Resolve task in plain French or English. The tool drafts a
 Python script, checks it, previews it, and sends it to a technical director for
 approval. Everything runs locally. See [SPEC.md](SPEC.md) for the full design.
 
-**Status: step 5 of 8.** The app shows whether its configuration is complete, and indexes
-and searches the Resolve API documentation. From the command line, it writes scripts with a
-local model, checks them, and previews what they would change in the open project. The
-preview had a first test in Resolve: see [what was tested](#what-was-tested-in-resolve).
+**Status: step 6 of 8, built, not yet tested by a person.** What to try is in
+[TESTING.md](TESTING.md). On a local web page, an assistant describes a task. The tool writes a
+script with a local model, checks it, and previews what it would change in the open project.
+The assistant compares the preview with the request, and sends both to the TD. The TD's page
+comes in step 7. The same work can be done from the command line. The preview had a first test
+in Resolve: see [what was tested](#what-was-tested-in-resolve).
 
 ## Requirements
 
@@ -25,7 +27,7 @@ Edit `config.json`. Git ignores it, so paths and machine-specific values stay lo
 
 | Setting | Meaning |
 |---|---|
-| `host`, `port` | Address of the web page. Keep `127.0.0.1`: there is no login yet. |
+| `host`, `port` | Address of the web page. Keep `127.0.0.1`: there is no login yet, so the server refuses to start on an address that other computers could reach. |
 | `language` | Default language, `fr` or `en` |
 | `data_dir` | Database and API index, ignored by Git |
 | `notes_dir` | Technical notes |
@@ -45,6 +47,39 @@ python3 -m script_assistant
 
 Open the address it prints. Press Ctrl+C to stop.
 
+## Assistant page
+
+1. Write a request. If "clip" is not clear, the page asks whether it is in a bin or in the
+   timeline.
+2. The model writes a script, 3 attempts at most. **Cancel** stops it. Requests are handled one
+   at a time.
+3. The page shows the request beside what would really change. Each change is a plain sentence;
+   the function and its values are under **Details**. Changes that cut, delete, replace or
+   disable are highlighted.
+4. Answer "Does the preview match your request?", then **Send to TD**. "No" and "Not sure" can
+   be sent too, with a visible flag.
+
+**There is no way to run a script from this page.** Test runs come in step 8.
+
+- **A script is never sent without a preview.** If Resolve is closed, the script is kept until a
+  preview works. The request can always be sent without a script instead.
+- **Before sending, the open project and timeline are compared with those of the preview.** If
+  they are different, or cannot be read, nothing is sent. The comparison does not see an edit
+  made inside the same timeline: preview again after any edit.
+- An incomplete preview can be sent, but keeps its warning. Step 7 must not offer to approve it.
+- **Change my request** makes a new request. The old one stays in the list, as "Replaced" or
+  "Sent to TD".
+- If the program stops during the work, the request is marked "Interrupted".
+- "Send to TD" only saves the request in `data_dir/requests.sqlite3`, until step 7.
+
+Common functions have a reviewed plain sentence, in `script_assistant/preview_sentences.py`.
+For any other, the page says that there is none, and names the function.
+
+The user name, role and language come from `script_assistant/identity.py` only. For now it gives
+one fixed user, and there is no login.
+
+The configuration and the API index are at `/status`.
+
 ## API index
 
 ```bash
@@ -52,7 +87,7 @@ python3 -m script_assistant index
 python3 -m script_assistant search "ajouter un marker sur la timeline"
 ```
 
-The web page can also build the index, and says when Resolve or its documentation
+The Configuration page can also build the index, and says when Resolve or its documentation
 has changed since.
 
 Two files from the Resolve install are read:
@@ -311,8 +346,9 @@ python3 -m unittest
 
 | Path | Contents |
 |---|---|
-| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, preview, interface text, web page |
+| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, preview, storage, background work, interface text, web pages |
 | `notes/` | One short Markdown file per technical note; copy `TEMPLATE.md` |
 | `evaluation/` | Requests to compare models, their results, and the live test of the preview |
+| `TESTING.md` | What a person must still try by hand |
 | `tests/` | Automated tests |
 | `tests/scripts/` | Good and bad scripts for the checker. They are never run. |

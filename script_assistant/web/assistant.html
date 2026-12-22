@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="$lang">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Script Assistant</title>
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body data-labels="$labels">
+<p class="notice">$notice</p>
+<header>
+  <h1>Script Assistant</h1>
+  <span class="user">$user</span>
+  <a href="/status">$settings</a>
+  <nav>
+    <a href="/?lang=fr" lang="fr" title="Français" data-lang="fr">FR</a>
+    <a href="/?lang=en" lang="en" title="English" data-lang="en">EN</a>
+  </nav>
+</header>
+<div id="problems" role="status"></div>
+<div class="columns">
+  <aside id="list"></aside>
+  <main>
+    <div id="alert" role="alert"></div>
+    <div id="main"></div>
+  </main>
+</div>
+</body>
+</html>

@@ -27,6 +27,7 @@ from .ollama import ModelError
 from .preview import TIME_LIMIT, run_preview
 from .preview_report import make_report
 from .server import create_server
+from .store import StoreError
 from .writer import ACCEPTED, MAX_ATTEMPTS, QUESTION, write_script
 
 
@@ -205,6 +206,8 @@ def run_preview_command(config, options):
 def run_server(config):
     try:
         server = create_server(config)
+    except (ConfigError, StoreError) as error:
+        sys.exit(f"Cannot start: {error}")
     except OSError as error:
         sys.exit(f"Cannot start on {config.host}:{config.port}: {error}")
 
