@@ -3,7 +3,7 @@ import threading
 import unittest
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from script_assistant.config import Config
 from script_assistant.i18n import TEXT
@@ -19,7 +19,7 @@ class ServerTest(unittest.TestCase):
     def config(self, **changes):
         values = dict(
             host="127.0.0.1", port=0, language="fr", data_dir=self.folder,
-            notes_dir=self.folder, resolve_docs_path=None,
+            notes_dir=self.folder, resolve_docs_path=None, resolve_app_path=None,
             ollama_url="http://127.0.0.1:1", ollama_model="",
         )
         return Config(**{**values, **changes})
@@ -55,10 +55,39 @@ class ServerTest(unittest.TestCase):
 
     def test_status(self):
         docs = self.folder / "docs.md"
-        self.assertEqual(config_status(self.config())[0][1], "unset")
-        self.assertEqual(config_status(self.config(resolve_docs_path=docs))[0][1], "missing")
+        self.assertEqual(self.docs_state(None), "unset")
+        self.assertEqual(self.docs_state(docs), "missing")
         docs.write_text("x", encoding="utf-8")
-        self.assertEqual(config_status(self.config(resolve_docs_path=docs))[0][1], "ok")
+        self.assertEqual(self.docs_state(docs), "ok")
+
+    def docs_state(self, docs):
+        return config_status(self.config(resolve_docs_path=docs), TEXT["en"])[0][1]
+
+    def post(self, url, **headers):
+        return urlopen(Request(url, data=b"", headers=headers))
+
+    def test_index_button(self):
+        docs = self.folder / "docs.md"
+        docs.write_text("Widget\n  Spin(speed) --> Bool # Spins.\n", encoding="utf-8")
+        url = self.start(self.config(resolve_docs_path=docs))
+        self.assertIn(TEXT["en"]["index_missing"], self.get(url + "/?lang=en"))
+        with self.post(url + "/index?lang=en", Origin=url) as response:
+            page = response.read().decode("utf-8")  # follows the redirect
+        self.assertIn(TEXT["en"]["current"], page)
+        self.assertIn("1 functions", page)
+
+    def test_index_error_is_shown(self):
+        with self.assertRaises(HTTPError) as caught:
+            self.post(self.start(self.config()) + "/index")
+        self.assertEqual(caught.exception.code, 500)
+        self.assertIn("resolve_docs_path", caught.exception.read().decode("utf-8"))
+        caught.exception.close()
+
+    def test_other_websites_cannot_start_indexing(self):
+        with self.assertRaises(HTTPError) as caught:
+            self.post(self.start(self.config()) + "/index", Origin="http://example.com")
+        self.assertEqual(caught.exception.code, 403)
+        caught.exception.close()
 
     def test_same_text_in_both_languages(self):
         self.assertEqual(TEXT["fr"].keys(), TEXT["en"].keys())

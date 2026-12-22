@@ -22,12 +22,13 @@ class Config:
     data_dir: Path
     notes_dir: Path
     resolve_docs_path: Optional[Path]  # None until set
+    resolve_app_path: Optional[Path]  # None until set; used to read the version
     ollama_url: str
     ollama_model: str  # empty until set
 
 
 KEYS = tuple(Config.__dataclass_fields__)
-MAY_BE_EMPTY = ("resolve_docs_path", "ollama_model")
+MAY_BE_EMPTY = ("resolve_docs_path", "resolve_app_path", "ollama_model")
 
 
 def load_config(path=CONFIG_PATH):
@@ -70,16 +71,19 @@ def load_config(path=CONFIG_PATH):
         raise ConfigError("ollama_url must start with http:// or https://")
 
     def resolve(value):
+        value = value.strip()
+        if not value:
+            return None
         return (path.resolve().parent / Path(value).expanduser()).resolve()
 
-    docs = raw["resolve_docs_path"].strip()
     return Config(
         host=raw["host"],
         port=port,
         language=raw["language"],
         data_dir=resolve(raw["data_dir"]),
         notes_dir=resolve(raw["notes_dir"]),
-        resolve_docs_path=resolve(docs) if docs else None,
+        resolve_docs_path=resolve(raw["resolve_docs_path"]),
+        resolve_app_path=resolve(raw["resolve_app_path"]),
         ollama_url=raw["ollama_url"].rstrip("/"),
         ollama_model=raw["ollama_model"].strip(),
     )

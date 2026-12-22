@@ -38,6 +38,7 @@ A local model invents Resolve functions when it works from memory. So it must al
 - Index it from the user's own Resolve install. Do not commit Blackmagic's documentation to the repo.
 - Usual macOS location, to confirm on the machine:
   `/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/README.txt`
+- Never commit Resolve's README, `DaVinciResolveScript.pyi`, or the index and report built from them.
 - Store object, function name, arguments and return value.
 - Record the Resolve version, and offer to re-index when it changes.
 
@@ -50,6 +51,7 @@ A local model invents Resolve functions when it works from memory. So it must al
 A script is refused if:
 - it has a Python syntax error;
 - it calls a Resolve function missing from the index, or with the wrong number of arguments;
+- it uses a deprecated function or an old call style. These are never given to the model, and the refusal message names the current replacement when one is known;
 - it has no `DRY_RUN` option, or `DRY_RUN` is not on by default;
 - it imports anything outside a short allowed list;
 - it deletes, moves, renames or writes media files;

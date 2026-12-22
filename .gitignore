@@ -3,6 +3,12 @@
 
 # Local database and Resolve API index
 /data/
+api_index.json
+api_report.md
+
+# Blackmagic's documentation must never be committed
+DaVinciResolveScript.pyi
+README.txt
 
 __pycache__/
 *.pyc
