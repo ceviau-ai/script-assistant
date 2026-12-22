@@ -4,6 +4,7 @@ python3 -m script_assistant                   start the web page
 python3 -m script_assistant index             build or rebuild the API index
 python3 -m script_assistant search "request"  search the API index
 python3 -m script_assistant check script.py   check a script, without running it
+python3 -m script_assistant write "request"   ask the model for a script, and check it
 """
 
 import argparse
@@ -17,7 +18,10 @@ from .api_index import (
 from .api_search import search
 from .checker import check_script
 from .config import ConfigError, load_config
+from .i18n import TEXT
+from .ollama import ModelError
 from .server import create_server
+from .writer import ACCEPTED, MAX_ATTEMPTS, QUESTION, write_script
 
 
 def main():
@@ -29,6 +33,10 @@ def main():
     search_parser.add_argument("--limit", type=int, default=8)
     check_parser = commands.add_parser("check", help="check scripts, without running them")
     check_parser.add_argument("scripts", nargs="+", type=Path)
+    write_parser = commands.add_parser("write", help="write a script and check it; never run it")
+    write_parser.add_argument("request", nargs="+")
+    write_parser.add_argument("--clip", choices=("bin", "timeline"),
+                              help="what \"clip\" means in the request")
     options = parser.parse_args()
 
     try:
@@ -42,6 +50,8 @@ def main():
         run_search(config, " ".join(options.request), max(1, options.limit))
     elif options.command == "check":
         run_check(config, options.scripts)
+    elif options.command == "write":
+        run_write(config, " ".join(options.request), options.clip)
     else:
         run_server(config)
 
@@ -107,6 +117,50 @@ def run_check(config, paths):
         print()
     if refused:
         sys.exit(1)
+
+
+def run_write(config, request, clip=None):
+    """The script goes to the standard output, everything else to the error output.
+
+    A refused script is never printed. Exit with 1 if there is none to use, and with 2 if
+    the "clip" question has no answer.
+    """
+    def say(message=""):
+        print(message, file=sys.stderr, flush=True)
+
+    text = TEXT[config.language]
+    index = load_index(config)
+    state = index_state(config, index)
+    if state == "missing":
+        sys.exit("No API index yet. Run: python3 -m script_assistant index")
+    if state == "outdated":
+        say("Resolve or its documentation has changed. Rebuild the index to be sure.\n")
+    try:
+        result = write_script(config, index, request, clip)
+        if result.status == QUESTION:
+            say(text["clip_question"])
+            if sys.stdin.isatty():
+                while clip not in ("bin", "timeline"):
+                    say("bin / timeline ?")
+                    clip = input().strip().lower()
+                result = write_script(config, index, request, clip)
+            else:
+                say("--clip bin / --clip timeline")
+                sys.exit(2)
+    except ModelError as error:
+        sys.exit(text[error.key] + (f" ({error.detail})" if error.detail else ""))
+    except (EOFError, KeyboardInterrupt):
+        sys.exit(2)
+
+    say(text[result.status].format(attempts=len(result.attempts), limit=MAX_ATTEMPTS))
+    if result.status == ACCEPTED:
+        say()
+        print(result.script)
+        return
+    say("\n" + text["last_problems"])
+    for problem in result.attempts[-1].problems:
+        say(f"- [{problem.rule}] {problem.reason[config.language]}")
+    sys.exit(1)
 
 
 def run_server(config):

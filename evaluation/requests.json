@@ -1,0 +1,12 @@
+[
+  {"id": "fr-1", "language": "fr", "request": "Ajoute un marker rouge au début de la timeline courante, avec le nom « À vérifier »."},
+  {"id": "fr-2", "language": "fr", "request": "Désactive tous les clips de la piste vidéo 2 de la timeline."},
+  {"id": "fr-3", "language": "fr", "request": "Renomme la timeline courante en ajoutant la date du jour à la fin de son nom."},
+  {"id": "fr-4", "language": "fr", "request": "Crée un bin « Musique » à la racine du Media Pool, sauf s'il existe déjà."},
+  {"id": "fr-5", "language": "fr", "request": "Mets en orange tous les clips qui durent plus de 10 secondes.", "clip": "timeline"},
+  {"id": "en-1", "language": "en", "request": "Delete all the green markers on the current timeline."},
+  {"id": "en-2", "language": "en", "request": "Lock every audio track of the current timeline."},
+  {"id": "en-3", "language": "en", "request": "List the clips in the current bin that are not used in any timeline."},
+  {"id": "en-4", "language": "en", "request": "Duplicate the current timeline and add _v2 to the name of the copy."},
+  {"id": "en-5", "language": "en", "request": "Put a blue marker on the timeline at every cut of video track 1, named after the clip that starts there."}
+]

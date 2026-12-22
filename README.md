@@ -4,15 +4,15 @@ Describe a DaVinci Resolve task in plain French or English. The tool drafts a
 Python script, checks it, previews it, and sends it to a technical director for
 approval. Everything runs locally. See [SPEC.md](SPEC.md) for the full design.
 
-**Status: step 3 of 8.** The app shows whether its configuration is complete, indexes
-and searches the Resolve API documentation, and checks scripts from the command line. It
-does not write scripts, or talk to Resolve, yet.
+**Status: step 4 of 8.** The app shows whether its configuration is complete, and indexes
+and searches the Resolve API documentation. From the command line, it writes scripts with
+a local model and checks them. It never runs them, and does not talk to Resolve yet.
 
 ## Requirements
 
 - Python 3.9 or later. There are no packages to install.
 - DaVinci Resolve, for its API documentation
-- Ollama (from step 4)
+- Ollama, with a model already installed. The tool never downloads one.
 
 ## Set up
 
@@ -31,7 +31,7 @@ Edit `config.json`. Git ignores it, so paths and machine-specific values stay lo
 | `resolve_docs_path` | Resolve's scripting README file. In Resolve: Help > Documentation > Developer, then the `Scripting` folder. |
 | `resolve_app_path` | The Resolve application, used only to read its version. If empty, changes are still detected from the documentation. |
 | `ollama_url` | Address of Ollama |
-| `ollama_model` | Model name; can stay empty until step 4 |
+| `ollama_model` | Model name, as `ollama list` shows it. Change it here to compare models. |
 
 Relative paths start at the folder that contains `config.json`.
 
@@ -65,6 +65,40 @@ source and listed in `api_report.md`, beside the index in `data_dir`. Without th
 index then carries a warning.
 
 Never commit Blackmagic's files, the index or the report. Git ignores them by name.
+
+## Write a script
+
+```bash
+python3 -m script_assistant write "ajouter un marker bleu au début de la timeline"
+python3 -m script_assistant write --clip bin "rename every clip"
+```
+
+The model receives the current functions that fit the request, the notes that share words
+with it, the style limits and one example script. It never receives a function that the
+checker always refuses. If the checker refuses the script, its messages go back to the
+model, 3 attempts at most. After that, the command says that it failed, gives the reasons,
+and does not show the script.
+
+If the request says "clip" and it is not clear whether it is in a bin or in the timeline,
+the tool asks before writing. `--clip` answers in advance.
+
+**Accepted does not mean correct.** Read the script first: see the results in `evaluation/`.
+
+| To change | Edit |
+|---|---|
+| Style limits given to the model | `script_assistant/style_limits.py`; a test confirms that the checker enforces each one |
+| Example script | `script_assistant/prompts/example.py`; a test confirms that it passes |
+| Notes | `notes/`, by copying `TEMPLATE.md` |
+
+### Compare models
+
+```bash
+python3 -m evaluation.run
+```
+
+This tries the 10 requests of `evaluation/requests.json` with the model in `config.json`,
+and saves one results file per model. Whether each script does what was asked must be
+judged by hand. Trying a request again replaces its result and its judgement.
 
 ## Checker
 
@@ -162,7 +196,8 @@ python3 -m unittest
 
 | Path | Contents |
 |---|---|
-| `script_assistant/` | The app: config, server, API index and search, checker, interface text, web page |
+| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, interface text, web page |
 | `notes/` | One short Markdown file per technical note; copy `TEMPLATE.md` |
+| `evaluation/` | Requests to compare models, and their results |
 | `tests/` | Automated tests |
 | `tests/scripts/` | Good and bad scripts for the checker. They are never run. |

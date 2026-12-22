@@ -21,6 +21,18 @@ TEXT = {
         "missing": "Introuvable",
         "unset": "À configurer",
         "configured": "Configuré (connexion non testée)",
+        "clip_question": "Dans cette demande, « clip » veut dire un clip dans un bin, ou un clip "
+                         "dans la timeline ?",
+        "accepted": "ACCEPTÉ PAR LE CHECKER, tentative {attempts} sur {limit}. Le script n'a pas été "
+                    "lancé, et peut quand même être faux : le lire avant de l'utiliser.",
+        "refused": "ÉCHEC : aucun script utilisable. Le checker a refusé les {attempts} tentatives. "
+                   "Reformuler la demande, ou l'envoyer au TD sans script.",
+        "last_problems": "Raisons du dernier refus :",
+        "model_unset": "ollama_model est vide dans config.json.",
+        "model_missing": "Ce modèle n'est pas installé dans Ollama. L'outil ne le télécharge pas",
+        "model_unreachable": "Ollama ne répond pas. Vérifier qu'il est lancé",
+        "model_slow": "Le modèle n'a pas répondu à temps",
+        "model_failed": "Ollama a renvoyé une erreur",
     },
     "en": {
         "intro": "The server is running. Here is the state of the configuration.",
@@ -42,5 +54,17 @@ TEXT = {
         "missing": "Not found",
         "unset": "Not set",
         "configured": "Set (connection not tested)",
+        "clip_question": "In this request, does \"clip\" mean a clip in a bin, or a clip in the "
+                         "timeline?",
+        "accepted": "ACCEPTED BY THE CHECKER, attempt {attempts} of {limit}. The script was not run, "
+                    "and can still be wrong: read it before using it.",
+        "refused": "FAILED: no usable script. The checker refused all {attempts} attempts. "
+                   "Reword the request, or send it to the TD without a script.",
+        "last_problems": "Reasons for the last refusal:",
+        "model_unset": "ollama_model is empty in config.json.",
+        "model_missing": "This model is not installed in Ollama. The tool does not download it",
+        "model_unreachable": "Ollama does not answer. Check that it is running",
+        "model_slow": "The model did not answer in time",
+        "model_failed": "Ollama returned an error",
     },
 }
