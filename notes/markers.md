@@ -20,3 +20,12 @@ Example:
     rate = round(float(timeline.GetSettings()["timelineFrameRate"]))
     frame = to_frames(playhead, rate) - to_frames(start, rate)
     timeline.AddMarker(frame, "Yellow", "Name", "Note", 1)
+
+# Marker at the end of the timeline
+Problem: a marker at timeline.GetEndFrame() is far outside the timeline. GetEndFrame() includes the start timecode, and is the frame after the last image.
+Correct approach: subtract timeline.GetStartFrame(), then 1, to be on the last image. An empty timeline has no last image: stop the script.
+Example:
+    frame = timeline.GetEndFrame() - timeline.GetStartFrame() - 1
+    if frame < 0:
+        sys.exit("The timeline is empty")
+    timeline.AddMarker(frame, "Red", "Name", "", 1)

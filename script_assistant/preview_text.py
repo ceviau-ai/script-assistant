@@ -22,6 +22,17 @@ TEXT = {
         "bin_clip": "Attention : c'est le clip dans le bin, pas le clip dans la timeline. Toutes "
                     "les timelines qui l'utilisent peuvent être touchées.",
         "position": "Position : {frame} frames après le début de la timeline, soit {timecode}.",
+        "clip_position": "Position dans la timeline : {timecode} (frame {frame}).",
+        "more_positions": "... et {count} autre(s) position(s).",
+        "outside": "HORS DE LA TIMELINE : le résultat ne serait pas là où on l'attend",
+        "marker": "marker", "clip": "clip",
+        "outside_before": "Ligne {line} : un {what} serait à {timecode}, AVANT le début de la "
+                          "timeline ({first}).",
+        "outside_after": "Ligne {line} : un {what} serait à {timecode}, APRÈS la fin de la "
+                         "timeline (dernière image : {last}).",
+        "outside_more": "... et {count} autre(s).",
+        "end_changed": "Un changement précédent peut changer la fin de la timeline : la preview ne "
+                       "sait pas si cette position est après la fin.",
         "at_playhead": "Distance du playhead : 0, le marker est au playhead ({playhead}).",
         "before_playhead": "Distance du playhead : {count} frames ({seconds:.1f} s) AVANT le "
                            "playhead, qui est à {playhead}.",
@@ -36,7 +47,7 @@ TEXT = {
         "sent": "Envoyé à Resolve : {reads} lectures, {changes} changements.",
         "sent_at_least": "Envoyé à Resolve : au moins {reads} lectures, {changes} changements.",
         "new": "nouveau", "unnamed": "sans nom", "unknown": "valeur inconnue ({what})",
-        "track": "piste {type} {number}", "start": "commence à la frame {start}",
+        "track": "piste {type} {number}", "start": "commence à {timecode} (frame {start})", "start_frame": "commence à la frame {start}",
         "in_bin": "bin « {bin} »", "of": "de", "quote": "« {} »",
         "refused": "Le checker refuse ce script : pas de preview.",
         "timed_out": "Arrêté après {limit:g} secondes. La suite du script est inconnue.",
@@ -63,6 +74,17 @@ TEXT = {
         "bin_clip": "Warning: this is the clip in the bin, not the clip in the timeline. Every "
                     "timeline that uses it can be affected.",
         "position": "Position: {frame} frames after the start of the timeline, which is {timecode}.",
+        "clip_position": "Position in the timeline: {timecode} (frame {frame}).",
+        "more_positions": "... and {count} other position(s).",
+        "outside": "OUTSIDE THE TIMELINE: the result would not be where you expect it",
+        "marker": "marker", "clip": "clip",
+        "outside_before": "Line {line}: a {what} would be at {timecode}, BEFORE the start of the "
+                          "timeline ({first}).",
+        "outside_after": "Line {line}: a {what} would be at {timecode}, AFTER the end of the "
+                         "timeline (last frame: {last}).",
+        "outside_more": "... and {count} more.",
+        "end_changed": "An earlier change can move the end of the timeline: the preview does not "
+                       "know if this position is after the end.",
         "at_playhead": "Distance from the playhead: 0, the marker is at the playhead ({playhead}).",
         "before_playhead": "Distance from the playhead: {count} frames ({seconds:.1f} s) BEFORE the "
                            "playhead, which is at {playhead}.",
@@ -78,7 +100,7 @@ TEXT = {
         "sent": "Sent to Resolve: {reads} reads, {changes} changes.",
         "sent_at_least": "Sent to Resolve: at least {reads} reads, {changes} changes.",
         "new": "new", "unnamed": "no name", "unknown": "unknown value ({what})",
-        "track": "{type} track {number}", "start": "starts at frame {start}",
+        "track": "{type} track {number}", "start": "starts at {timecode} (frame {start})", "start_frame": "starts at frame {start}",
         "in_bin": "bin \"{bin}\"", "of": "of", "quote": "\"{}\"",
         "refused": "The checker refuses this script: no preview.",
         "timed_out": "Stopped after {limit:g} seconds. The rest of the script is unknown.",

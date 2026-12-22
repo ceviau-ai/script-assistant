@@ -18,7 +18,7 @@ from script_assistant.checker import check_script
 from script_assistant.preview import Preview, add_event, run_preview
 from script_assistant.preview_child import run_job
 from script_assistant.preview_gate import MAX_CHANGES, Gate, Thing
-from script_assistant.preview_report import _frames, _timecode, make_report
+from script_assistant.preview_report import _frames, _timecode, make_report, view
 from script_assistant.preview_rules import (
     CHANGES, CUTS, GETS_CURRENT, JOB_STATUS, LEAVES_PROJECT, LISTS, MAY_CHANGE_CURRENT,
     NEEDS_CURRENT_TIMELINE, NEW_NAME, READ_ONLY, REPLACES, SETS_CURRENT, STABLE, STOPS, SWITCHES,
@@ -300,6 +300,96 @@ class RecordTest(unittest.TestCase):
         report = make_report(preview, INDEX, "en")
         self.assertIn("mediaPoolItem: clip in a bin \"A_001.mov\"", " ".join(report.split()))
         self.assertIn('Into: timeline "Assembly"', report)
+
+
+class PositionTest(unittest.TestCase):
+    """The fake timeline goes from frame 86400 to 86880: its last image is 01:00:19:23."""
+
+    def change(self, code):
+        lines = ["clip = bin.GetClipList()[0]", "if not clip:", '    sys.exit("No clip")',
+                 "if not DRY_RUN:", *("    " + line for line in code.splitlines())]
+        return play("\n".join(lines) + "\n")[0]
+
+    def outside(self, code):
+        preview = self.change(code)
+        shown = {language: view(preview, INDEX, language) for language in ("fr", "en")}
+        self.assertEqual(len(shown["fr"]["outside"]), len(shown["en"]["outside"]))
+        for language, data in shown.items():
+            self.assertEqual(data["outside_title"] in make_report(preview, INDEX, language),
+                             bool(data["outside"]))
+        return shown["en"]["outside"]
+
+    def marker(self, frame):
+        return self.outside(f'timeline.AddMarker({frame}, "Red", "A", "", 1)\n')
+
+    def test_markers(self):
+        self.assertEqual(self.marker(0), [])
+        self.assertEqual(self.marker("timeline.GetEndFrame() - timeline.GetStartFrame() - 1"), [])
+        self.assertEqual(self.marker("timeline.GetEndFrame() - timeline.GetStartFrame()"),
+                         [f"Line {NEXT + 4}: a marker would be at 01:00:20:00, AFTER the end of the "
+                          "timeline (last frame: 01:00:19:23)."])
+        self.assertIn("at 02:00:20:00, AFTER", self.marker("timeline.GetEndFrame()")[0])
+        self.assertIn("at 00:59:59:23, BEFORE", self.marker(-1)[0])
+
+    def test_the_marker_note(self):
+        """The example given to the model puts the marker on the last image."""
+        note = (Path(__file__).parent.parent / "notes" / "markers.md").read_text(encoding="utf-8")
+        section = note.split("# Marker at the end of the timeline")[1]
+        code = "\n".join(line[4:] for line in section.split("Example:\n")[1].splitlines()
+                         if line.startswith("    ")) + "\n"
+        preview = self.change(code)
+        self.assertEqual(preview.changes[0]["args"][0], {"value": 479})
+        self.assertEqual(view(preview, INDEX, "en")["outside"], [])
+
+    def test_a_marker_on_a_clip_counts_from_the_clip(self):
+        self.assertEqual(self.outside('item.AddMarker(99999, "Red", "A", "", 1)\n'), [])
+
+    def test_clips(self):
+        add = 'pool.AppendToTimeline([{{"mediaPoolItem": clip, "recordFrame": {}}}])\n'
+        self.assertEqual(self.outside(add.format(86880)), [])  # just after the last clip
+        self.assertIn("a clip would be at 01:01:06:16, AFTER",
+                      self.outside(add.format(88000))[0])
+        self.assertIn("a clip would be at 00:00:00:00, BEFORE", self.outside(add.format(0))[0])
+        self.assertIn("BEFORE", self.outside("item.SetStart(100)\n")[0])
+
+    def test_clips_that_follow_each_other(self):
+        self.assertEqual(self.outside(
+            "pool.AppendToTimeline(["
+            '{"mediaPoolItem": clip, "startFrame": 0, "endFrame": 100, "recordFrame": 86880}, '
+            '{"mediaPoolItem": clip, "startFrame": 0, "endFrame": 100, "recordFrame": 86980}])\n'), [])
+
+    def test_the_end_can_have_moved(self):
+        preview = self.change('pool.AppendToTimeline([{"mediaPoolItem": '
+                          'clip}])\ntimeline.AddMarker(500, "Red", "A", "", 1)\n')
+        shown = view(preview, INDEX, "en")
+        self.assertEqual(shown["outside"], [])
+        self.assertTrue(any("does not know" in note for note in shown["changes"][1]["notes"]))
+
+    def test_many_are_counted(self):
+        found = self.outside("for n in range(9):\n    timeline.AddMarker(1000 + n, \"Red\", \"A\", "
+                             "\"\", 1)\n")
+        self.assertEqual((len(found), found[-1]), (6, "... and 4 more."))
+
+    def test_clip_positions_are_timecodes(self):
+        preview = self.change('item.SetClipColor("Orange")\n')
+        self.assertIn("starts at 01:00:00:00 (frame 86400)",
+                      view(preview, INDEX, "en")["changes"][0]["on"][0])
+        self.assertIn("commence à 01:00:00:00 (frame 86400)",
+                      view(preview, INDEX, "fr")["changes"][0]["on"][0])
+
+    def test_previews_saved_before_these_changes(self):
+        preview = self.change('item.SetClipColor("Orange")\ntimeline.AddMarker(9999, "Red", "A", "", 1)\n')
+        del preview.changes[0]["object"]["clock"], preview.changes[1]["bounds"]
+        shown = view(preview, INDEX, "en")
+        self.assertEqual(shown["outside"], [])
+        self.assertIn("starts at frame 86400", shown["changes"][0]["on"][0])
+
+    def test_removing_a_color_is_not_a_deletion(self):
+        preview = self.change("item.ClearClipColor()\n")
+        for language in ("fr", "en"):
+            self.assertEqual(view(preview, INDEX, language)["changes"][0]["danger"], "")
+        for name in ("ClearFlags", "ClearMarkInOut", "DeleteMarkersByColor", "ClearAutoColor"):
+            self.assertEqual(danger(name, []), "delete")
 
 
 class UnmadeChangeTest(unittest.TestCase):

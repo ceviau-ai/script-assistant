@@ -60,6 +60,7 @@ async function act(path, values, control, label) {
   control.disabled = true;
   if (label) control.textContent = label;
   alertUser("");
+  clearBeside();
   try {
     const request = await call(path, values);
     editing = false;
@@ -74,7 +75,7 @@ async function act(path, values, control, label) {
   } catch (error) {
     control.disabled = false;
     if (label) control.textContent = before;
-    alertUser(error.message);
+    alertBeside(control, error.message);
   }
 }
 
@@ -106,6 +107,7 @@ function draw() {
   else if (editing) parts = [form(request.text, request)];
   else if (request.busy) parts = [asked(request), working(request)];
   else if (request.status === "question") parts = [asked(request), question(request)];
+  else if (request.parts.length) parts = [asked(request), several(request)];
   else {
     parts = [asked(request), sent(request), trouble(request),
       request.preview && preview(request), request.preview && said(request.preview),
@@ -152,6 +154,20 @@ function question(request) {
     el("div.choices", null, choice("bin"), choice("timeline")));
 }
 
+/** The tasks found in one request. Each one becomes a request of its own. */
+function several(request) {
+  const items = request.parts.map((part) => el("li", null, el("div.stack.tight", null,
+    el("p.quote", null, part.text),
+    part.refused ? el("p.note", null, part.refused) : el("div.row", null, button(T.one_part,
+      (event) => act("/api/requests", { text: part.text }, event.currentTarget))))));
+  return el("section.card.stack", null, el("h2", null, request.title),
+    el("p", null, request.message), el("ol.parts", null, items),
+    el("div.row", null, tryAnyway(request, T.one_task)));
+}
+
+const tryAnyway = (request, label) => button(label, (event) =>
+  act(`/api/requests/${request.id}/anyway`, {}, event.currentTarget));
+
 const progress = (request) => `${request.progress} · ${request.seconds} ${T.seconds}`;
 
 function working(request) {
@@ -187,7 +203,8 @@ function trouble(request) {
     el("p", null, request.message),
     request.reasons.length ? el("details", null, el("summary", null, T.reasons),
       el("ul", null, request.reasons.map((reason) => el("li", null, reason)))) : null,
-    request.can_preview ? el("div.row", null, previewAgain(request)) : null);
+    request.can_preview ? el("div.row", null, previewAgain(request)) : null,
+    request.can_try_anyway ? el("div.row", null, tryAnyway(request, T.not_that)) : null);
 }
 
 function previewAgain(request, kind = "button") {

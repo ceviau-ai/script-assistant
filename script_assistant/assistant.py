@@ -18,9 +18,10 @@ from .preview import Preview, read_place, run_preview
 from .preview_report import view
 from .preview_text import FAILED
 from .refusal import MAX_TEXT, NO_INDEX, Refusal
+from .request_check import always_refused, split_request
 from .store import (
-    BUSY, CANCELLED, ERROR, INTERRUPTED, MATCHES, NO_PREVIEW, QUESTION, QUEUED, READY, REFUSED,
-    REPLACED, SENT, WITHOUT_SCRIPT, Store, now,
+    BUSY, CANCELLED, ERROR, INTERRUPTED, MATCHES, NO_PREVIEW, NOT_POSSIBLE, QUESTION, QUEUED, READY,
+    REFUSED, REPLACED, SENT, SEVERAL, WITHOUT_SCRIPT, Store, now,
 )
 from .td import Inbox, Library
 from .writer import MAX_ATTEMPTS
@@ -53,13 +54,28 @@ class Assistant:
             old = self._get(user, replaces)
             if old["status"] in BUSY:
                 raise Refusal(PAGE[user.language]["bad_state"])
-        status = QUESTION if clip_places(text) is None else QUEUED
-        number = self.store.create(user, text, None, status, replaces)
+        status, error = self._first_status(text), ""
+        if len(split_request(text)) > 1:
+            status = SEVERAL
+        elif always_refused(text):
+            status, error = NOT_POSSIBLE, always_refused(text)
+        number = self.store.create(user, text, None, status, replaces, error)
         if replaces is not None:
-            self.store.move(replaces, [QUESTION, READY, *WITHOUT_SCRIPT], REPLACED)
+            self.store.move(replaces, [QUESTION, SEVERAL, READY, *WITHOUT_SCRIPT], REPLACED)
         if status == QUEUED:
             self.jobs.add(number)
         return number
+
+    @staticmethod
+    def _first_status(text):
+        return QUESTION if clip_places(text) is None else QUEUED
+
+    def try_anyway(self, user, number, values):
+        """The words were misunderstood: it is one task, or not an export or a render."""
+        status = self._first_status(self._get(user, number)["text"])
+        self._move(user, number, [SEVERAL, NOT_POSSIBLE], status, error="")
+        if status == QUEUED:
+            self.jobs.add(number)
 
     def answer(self, user, number, values):
         self._get(user, number)
@@ -197,6 +213,7 @@ class Assistant:
             "code": "", "preview": None, "preview_id": row["preview_id"], "sent": None,
             "can_send": status == READY, "can_send_without": status in WITHOUT_SCRIPT,
             "can_preview": status in (READY, NO_PREVIEW), "can_change": status not in BUSY,
+            "parts": [], "can_try_anyway": status in (SEVERAL, NOT_POSSIBLE),
         }
         if status in BUSY:
             started = datetime.fromisoformat(row["updated"])
@@ -208,7 +225,14 @@ class Assistant:
             return result
         if row["error"]:
             result["error"] = self.message(row["error"], row["error_detail"], user.language)
-        if status == REFUSED:
+        if status == SEVERAL:
+            result["title"], result["message"] = text["several_title"], text["several_text"]
+            result["parts"] = [
+                {"text": part, "refused": text["errors"].get(always_refused(part), "")}
+                for part in split_request(row["text"])]
+        elif status == NOT_POSSIBLE:
+            result["title"], result["message"] = text["refused_early_title"], text["refused_early"]
+        elif status == REFUSED:
             result["title"] = text["refused_title"]
             result["message"] = text["refused_text"].format(limit=MAX_ATTEMPTS)
             result["reasons"] = [

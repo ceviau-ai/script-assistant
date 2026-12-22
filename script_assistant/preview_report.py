@@ -9,6 +9,7 @@ from .preview_text import (
     CURRENT, DANGER, FAILED, OBJECTS, STOPPED, TEXT, UNCERTAIN,
 )
 
+OUTSIDE_SHOWN = 5  # positions listed
 SHOWN = 20  # objects listed for one change; highlighted changes always list all of them
 WIDTH = 96
 
@@ -24,6 +25,10 @@ def make_report(preview, index, language, everything=False):
         lines += [part for reason in _reasons(preview, language)
                   for part in _wrap(reason, "!!  - ", "!!    ")]
         lines += ["!" * WIDTH]
+    outside = _outside(preview, language)
+    if outside:
+        lines += ["", f"!!! {text['outside']}"]
+        lines += [part for reason in outside for part in _wrap(reason, "!!! - ", "!!!   ")]
     lines += ["", text["request"], *_wrap(preview.request, "  ")]
     if preview.failed or preview.refusals:
         return "\n".join(lines)
@@ -161,6 +166,7 @@ def view(preview, index, language):
         "valid": text["valid"],
         "warning": text["incomplete"] if preview.incomplete else "",
         "reasons": list(_reasons(preview, language)),
+        "outside_title": text["outside"], "outside": _outside(preview, language),
         "summary": _title(preview, text) if ran else "",
         "nothing": "" if preview.changes or not ran else
                    text["nothing_so_far" if preview.incomplete else "nothing"],
@@ -240,7 +246,9 @@ def _label(label, language):
     if label.get("track"):
         parts.append(text["track"].format(type=label["track"][0], number=label["track"][1]))
     if label.get("start") is not None:
-        parts.append(text["start"].format(start=_number(label["start"])))
+        timecode = _clock(label["start"], label.get("clock"))
+        parts.append(text["start" if timecode else "start_frame"].format(
+            start=_number(label["start"]), timecode=timecode))
     if label.get("bin"):
         parts.append(text["in_bin"].format(bin=label["bin"]))
     return ", ".join(parts)
@@ -248,6 +256,104 @@ def _label(label, language):
 
 def _number(value):
     return int(value) if isinstance(value, float) and value.is_integer() else value
+
+
+# --- Positions in the timeline ----------------------------------------------------------
+
+
+def _clock(frame, about):
+    """The timecode of an absolute frame of a timeline, or "" if it cannot be calculated."""
+    rate = _rate(about["rate"]) if about else 0
+    if not rate or not _is_number(frame) or frame < 0:
+        return ""
+    return _timecode(int(frame), rate, about["start"] or "")
+
+
+def _rate(text):
+    match = re.match(r"\d+(\.\d+)?", text or "")
+    return float(match[0]) if match else 0
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _placed(change):
+    """Where a change puts something: {"frame": absolute, "side": "", before or after, "unsure"}.
+
+    The frame at the end of a timeline is the first one after its last image. A clip can be
+    added exactly there; a marker there would be outside.
+    """
+    bounds = change.get("bounds")
+    if not bounds or not _is_number(bounds["first"]) or not _is_number(bounds["end"]):
+        return []
+    first, end, name = bounds["first"], bounds["end"], change["name"]
+    marker = name == "AddMarker"
+    if marker and change["owner"] != "Timeline":
+        return []  # its frame counts from the clip, not from the timeline
+    found = []
+    for frame, length in _frames_given(change):
+        frame += first if marker else 0
+        side = "before" if frame < first else ""
+        if name not in ("SetStart", "SetEnd") and end is not None and (
+                frame > end or marker and frame == end):
+            side = "after"
+        found.append({"frame": frame, "side": "" if bounds["changed"] and side == "after" else side,
+                      "unsure": bounds["changed"] and side == "after"})
+        if name == "AppendToTimeline" and end is not None:  # the next clips can follow this one
+            end = max(end, frame + length) if length is not None else None
+    return found
+
+
+def _frames_given(change):
+    """(frame, length or None) of each thing that the arguments place."""
+    name, args = change["name"], change["args"]
+    if name in ("AddMarker", "SetStart", "SetEnd"):
+        values = [(_plain(args[0]), None)] if args else []
+    elif name == "AppendToTimeline":
+        values = []
+        for item in args[0].get("list", ()) if args else ():
+            info = {key: _plain(value) for key, value in item.get("dict", ())}
+            start, end = info.get("startFrame"), info.get("endFrame")
+            known = _is_number(start) and _is_number(end)
+            values.append((info.get("recordFrame"), end - start + 1 if known else None))
+    else:
+        position = args[1 if name == "MoveItems" else 0] if len(args) > (name == "MoveItems") else {}
+        values = [(_plain(value), None) for key, value in position.get("dict", ())
+                  if key == "startFrame"]
+    return [(frame, length) for frame, length in values if _is_number(frame)]
+
+
+def _outside(preview, language):
+    """What would land before the start or after the end of its timeline, in plain words."""
+    if preview.failed or preview.refusals:
+        return []
+    text = TEXT[language]
+    found = []
+    for change in preview.changes:
+        for place in _placed(change):
+            if place["side"]:
+                bounds = change["bounds"]
+                found.append(text[f"outside_{place['side']}"].format(
+                    line=change["line"],
+                    what=text["marker" if change["name"] == "AddMarker" else "clip"],
+                    timecode=_clock(place["frame"], bounds) or f"frame {_number(place['frame'])}",
+                    first=_clock(bounds["first"], bounds) or f"frame {bounds['first']}",
+                    last=_clock(max(bounds["first"], bounds["end"] - 1), bounds)
+                    or f"frame {bounds['end'] - 1}"))
+    found = list(dict.fromkeys(found))
+    more = len(found) - OUTSIDE_SHOWN
+    return found[:OUTSIDE_SHOWN] + ([text["outside_more"].format(count=more)] if more > 0 else [])
+
+
+def _position_notes(change, text):
+    given = [frame for frame, _ in _frames_given(change)]
+    for frame in given[:OUTSIDE_SHOWN]:
+        timecode = _clock(frame, change["bounds"])
+        if timecode:
+            yield text["clip_position"].format(timecode=timecode, frame=_number(frame))
+    if len(given) > OUTSIDE_SHOWN:
+        yield text["more_positions"].format(count=len(given) - OUTSIDE_SHOWN)
 
 
 # --- Notes -----------------------------------------------------------------------------
@@ -267,6 +373,10 @@ def _notes(group, signature, preview, index, language):
             yield from _marker_notes(first, preview, text)
         else:
             yield text["clip_marker"]
+    elif first.get("bounds"):
+        yield from _position_notes(first, text)
+    if any(found["unsure"] for found in _placed(first)):
+        yield text["end_changed"]
 
 
 def _undocumented(change, signature, index):
@@ -299,8 +409,7 @@ def _marker_notes(change, preview, text):
     frame = _plain(change["args"][0])
     playhead = change.get("playhead")
     start = preview.place.get("start") or ""
-    match = re.match(r"\d+(\.\d+)?", preview.place.get("rate") or "")
-    rate = float(match[0]) if match else 0
+    rate = _rate(preview.place.get("rate"))
     first, now = _frames(start, rate), _frames(playhead or "", rate)
     if type(frame) is not int or first is None or now is None:
         yield text["no_distance"]

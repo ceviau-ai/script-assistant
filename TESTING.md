@@ -1,13 +1,15 @@
 # What to try by hand
 
-The automated tests pass, but nobody has used these pages yet. Tick a box when it works. If it
-does not, write what happened under the line.
+Tick a box when it works. If it does not, write what happened under the line. An empty box means
+that nobody has confirmed that exact line. "(Claude)" means that Claude tried it in a browser, on
+a copy of the data and in `PREVIEW_TEST`: a person has not confirmed it.
 
 Use the throwaway project `PREVIEW_TEST` only, and check its name in Resolve first. The pages
 never change a project, but a test project is safer.
 
 - [Step 6: assistant page](#step-6-assistant-page)
 - [Step 7: TD inbox and library](#step-7-td-inbox-and-library)
+- [Fixes after steps 6 and 7](#fixes-after-steps-6-and-7)
 
 # Step 6: assistant page
 
@@ -127,3 +129,36 @@ never change a project, but a test project is safer.
 
 - [ ] Do one approval in French. The French is natural.
 - [ ] Switch between FR and EN in the inbox and the library. The same item stays open.
+
+# Fixes after steps 6 and 7
+
+## Preview
+
+- [x] A marker after the end of the timeline: a red warning is at the top of the preview, with the
+      timecode. (Claude)
+- [ ] A clip placed after the end of the timeline: the same warning. Only an automated test, with
+      a fake Resolve.
+- [x] Ask "Ajoute un marker rouge à la fin de la timeline". The marker is on the last image, and
+      there is no warning. (Claude: one try, with the real model)
+- [ ] Really add that marker in `PREVIEW_TEST`: it is on the last image.
+- [x] The position of a clip is a timecode, with the frame number after it. (Claude)
+- [x] Ask to remove the color of a clip. The change has no red label. (Claude)
+
+## Requests
+
+- [x] Ask "Export an EDL of the timeline". The page says at once that the tool cannot do it. (Claude)
+- [x] Ask "Lance le render". Same thing, in French. (Claude)
+- [x] Ask "Mets tous les clips en orange and Exporte un EDL de la timeline". The page lists two
+      tasks. The button of the first one makes a new request. (Claude)
+- [x] Click "try anyway" on one of these requests. The work starts, or the "clip" question comes.
+      (Claude)
+- [ ] Write a few of your own requests. Is one of them stopped by mistake?
+
+## Pages
+
+- [x] With a request open, choose TD, then Assistant. Each time, the home page of that role opens,
+      without an error. (Claude)
+- [x] In the inbox, click "Reject" without a comment, and "Approve" without a name. The message is
+      just under the buttons. (Claude)
+- [ ] In the library, edit a script and click "Approve" without a name. The message is just under
+      the button.

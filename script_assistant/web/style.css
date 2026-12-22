@@ -147,3 +147,6 @@ button.no { color: var(--danger); border-color: var(--danger); }
 textarea.code { font: .85rem/1.5 ui-monospace, Menlo, monospace; white-space: pre; overflow: auto; }
 .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
 .version + .version { padding-top: 1rem; border-top: 1px solid var(--line); }
+
+/* The tasks of a request that has several */
+.parts { display: grid; gap: 1rem; margin: 0; padding-left: 1.4rem; }

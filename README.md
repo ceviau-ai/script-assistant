@@ -49,13 +49,19 @@ Open the address it prints. Press Ctrl+C to stop.
 
 ## Assistant page
 
-1. Write a request. If "clip" is not clear, the page asks whether it is in a bin or in the
-   timeline.
+1. Write a request. Before the model is called, the page looks at its words:
+   - an export or a render is always refused, and the page says so at once;
+   - several tasks in one request are listed, to be sent one at a time;
+   - if "clip" is not clear, the page asks whether it is in a bin or in the timeline.
+
+   The first two can be wrong, so there is always a "try anyway" button. The words are in
+   `script_assistant/request_check.py`.
 2. The model writes a script, 3 attempts at most. **Cancel** stops it. Requests are handled one
    at a time.
 3. The page shows the request beside what would really change. Each change is a plain sentence;
    the function and its values are under **Details**. Changes that cut, delete, replace or
-   disable are highlighted.
+   disable are highlighted. A marker or a clip that would land before the start or after the end
+   of the timeline is announced in red at the top.
 4. Answer "Does the preview match your request?", then **Send to TD**. "No" and "Not sure" can
    be sent too, with a visible flag.
 

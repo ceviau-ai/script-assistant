@@ -40,7 +40,8 @@ PAGE = {
         "progress_note": "Souvent moins d'une minute, parfois plusieurs.",
         "seconds": "s",
         "status": {
-            "question": "Question à répondre", "queued": "En attente", "writing": "En cours",
+            "question": "Question à répondre", "several": "Plusieurs tâches",
+            "not_possible": "Toujours refusée", "queued": "En attente", "writing": "En cours",
             "previewing": "Preview en cours", "refused": "Pas de script",
             "ready": "Preview à vérifier", "no_preview": "Pas de preview", "error": "Erreur",
             "cancelled": "Annulée", "interrupted": "Interrompue", "replaced": "Remplacée",
@@ -49,6 +50,15 @@ PAGE = {
         "flags": {"no": "ne correspond pas", "unsure": "correspondance incertaine",
                   "none": "sans script", "incomplete": "preview incomplète",
                   "no_preview": "preview à faire"},
+        "several_title": "Cette demande contient plusieurs tâches",
+        "several_text": "Envoyez-les une à la fois : le modèle réussit mieux, et chaque preview est "
+                        "plus facile à vérifier. Cette liste reste ici pour les suivantes.",
+        "one_part": "Écrire ce script",
+        "one_task": "C'est une seule tâche : essayer quand même",
+        "refused_early_title": "L'outil ne peut pas faire cela",
+        "refused_early": "Le modèle n'a pas été lancé. Vous pouvez changer votre demande, ou "
+                         "l'envoyer au TD sans script.",
+        "not_that": "Ce n'est pas ma demande : essayer quand même",
         "refused_title": "L'outil n'a pas réussi à écrire un script sûr",
         "refused_text": "Le checker a refusé les {limit} tentatives. Rien n'a été lancé. Vous "
                         "pouvez changer votre demande, ou l'envoyer au TD sans script.",
@@ -65,6 +75,10 @@ PAGE = {
         "words_only": "La recherche par le sens était indisponible : le script peut être moins bon.",
         "errors": {
             "cancelled": "Vous avez annulé.",
+            "export": "Un script ne peut jamais exporter un fichier : il pourrait écraser un média. "
+                      "Faites l'export à la main dans Resolve.",
+            "render": "Un script ne peut jamais préparer ou lancer un render. Faites-le à la main "
+                      "dans Resolve, dans la page Deliver.",
             "interrupted": "L'outil a été arrêté pendant le travail.",
             "unexpected": "Erreur inattendue de l'outil",
             "index_missing": "L'index de l'API n'est pas encore créé. Ouvrir la page Configuration.",
@@ -152,7 +166,8 @@ PAGE = {
         "progress_note": "Often less than a minute, sometimes several.",
         "seconds": "s",
         "status": {
-            "question": "Question to answer", "queued": "Waiting", "writing": "In progress",
+            "question": "Question to answer", "several": "Several tasks",
+            "not_possible": "Always refused", "queued": "Waiting", "writing": "In progress",
             "previewing": "Previewing", "refused": "No script", "ready": "Preview to check",
             "no_preview": "No preview", "error": "Error", "cancelled": "Cancelled",
             "interrupted": "Interrupted", "replaced": "Replaced", "sent": "Sent to TD",
@@ -160,6 +175,15 @@ PAGE = {
         "flags": {"no": "does not match", "unsure": "not sure it matches",
                   "none": "without a script", "incomplete": "incomplete preview",
                   "no_preview": "needs a preview"},
+        "several_title": "This request has several tasks",
+        "several_text": "Send them one at a time: the model does better, and each preview is easier "
+                        "to check. This list stays here for the next ones.",
+        "one_part": "Write this script",
+        "one_task": "It is one task: try anyway",
+        "refused_early_title": "The tool cannot do this",
+        "refused_early": "The model was not started. You can change your request, or send it to the "
+                         "TD without a script.",
+        "not_that": "This is not what I asked: try anyway",
         "refused_title": "The tool could not write a safe script",
         "refused_text": "The checker refused all {limit} attempts. Nothing was run. You can change "
                         "your request, or send it to the TD without a script.",
@@ -175,6 +199,10 @@ PAGE = {
         "words_only": "Search by meaning was unavailable: the script may be less good.",
         "errors": {
             "cancelled": "You cancelled.",
+            "export": "A script can never export a file: it could overwrite media. Do the export by "
+                      "hand in Resolve.",
+            "render": "A script can never prepare or start a render. Do it by hand in Resolve, on "
+                      "the Deliver page.",
             "interrupted": "The tool was stopped during the work.",
             "unexpected": "Unexpected error in the tool",
             "index_missing": "The API index is not built yet. Open the Configuration page.",

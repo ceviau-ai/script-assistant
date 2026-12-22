@@ -143,9 +143,14 @@ CHANGES = frozenset((
     "UpdateMarkerCustomData UpdateProjectSettingsPreset UpdateRenderPreset UpdateSidecar "
     "ValidateDCTL").split())
 
+# Changes that put something at a frame of the timeline
+PLACES_AT = frozenset("AddMarker AppendToTimeline MoveItems SetPosition SetStart SetEnd".split())
+
 # --- Highlighting ----------------------------------------------------------------
 
 DELETE_PREFIXES = ("Delete", "Clear", "Remove", "Reset", "Unlink", "Uninstall", "RippleDelete")
+# Removing the color label of a clip loses nothing that matters: it is like changing it.
+HARMLESS = frozenset(("ClearClipColor",))
 CUTS = frozenset("DetectSceneCuts SetStart SetEnd SetLeftOffset SetRightOffset".split())
 # These can overwrite or replace something that is already there.
 REPLACES = frozenset((
@@ -170,7 +175,7 @@ def danger(name, args):
         return "unreviewed"
     if name in CUTS:
         return "cut"
-    if name.startswith(DELETE_PREFIXES):
+    if name.startswith(DELETE_PREFIXES) and name not in HARMLESS:
         return "delete"
     if name in REPLACES:
         return "replace"

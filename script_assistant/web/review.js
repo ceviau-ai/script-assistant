@@ -55,6 +55,7 @@ function receive(data) {
 async function act(name, values, control) {
   control.disabled = true;
   alertUser("");
+  clearBeside();
   try {
     const data = await call(`${page.base}/${selected}/${name}`, values);
     if (name === "approve" || name === "reject") typed = {};
@@ -66,7 +67,7 @@ async function act(name, values, control) {
     return true;
   } catch (error) {
     control.disabled = false;
-    alertUser(error.message);
+    alertBeside(control, error.message);
     return false;
   }
 }

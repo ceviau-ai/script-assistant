@@ -44,6 +44,19 @@ function alertUser(message) {
   if (message) $("alert").scrollIntoView({ block: "nearest" });
 }
 
+/** Why a button did nothing, under its row: the top of the page can be out of view. */
+function alertBeside(control, message) {
+  clearBeside();
+  const place = control.closest(".row, .choices") || control;
+  const note = el("p.box.danger.beside", { role: "alert" }, message);
+  place.after(note);
+  note.scrollIntoView({ block: "nearest" });
+}
+
+function clearBeside() {
+  for (const note of document.querySelectorAll(".beside")) note.remove();
+}
+
 async function checkProblems() {
   let problems = [];
   try {
@@ -66,6 +79,8 @@ function previewCard(data, options) {
     data.serious ? el("p.box.danger", null, el("strong", null, data.serious)) : null,
     data.warning ? el("div.box.danger", null, el("strong", null, data.warning),
       el("ul", null, data.reasons.map((reason) => el("li", null, reason)))) : null,
+    data.outside.length ? el("div.box.danger", null, el("strong", null, data.outside_title),
+      el("ul", null, data.outside.map((reason) => el("li", null, reason)))) : null,
     el("div.row", null, el("h2", null, data.title), options.again || null),
     options.by ? el("p.soft", null, options.by) : null,
     el("dl.place", { title: data.timeline_detail }, data.place.map(([name, value]) =>
@@ -141,8 +156,10 @@ for (const link of document.querySelectorAll("#pages a")) {
 }
 $("role").addEventListener("change", async (event) => {
   try {
-    await call("/api/role", { role: event.target.value });
-    location.reload(); // the server sends an assistant away from the TD inbox
+    const role = event.target.value;
+    await call("/api/role", { role });
+    // What is open belongs to the other role: its number means nothing here.
+    location.href = role === "td" ? "/inbox" : "/";
   } catch (error) {
     alertUser(error.message);
   }

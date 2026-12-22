@@ -219,12 +219,13 @@ def create_server(config, assistant=Assistant):
             if path == "/api/requests":
                 number = assistant.create(self.user, values)
             else:
-                match = re.fullmatch(r"/api/requests/(\d{1,15})/(answer|cancel|preview|send)", path)
+                match = re.fullmatch(r"/api/requests/(\d{1,15})/(answer|anyway|cancel|preview|send)", path)
                 if not match:
                     self.send_error(404)
                     return
                 number = int(match[1])
-                action = {"answer": assistant.answer, "cancel": assistant.cancel,
+                action = {"answer": assistant.answer, "anyway": assistant.try_anyway,
+                          "cancel": assistant.cancel,
                           "preview": assistant.preview_again, "send": assistant.send}[match[2]]
                 action(self.user, number, values)
             self.send_json(assistant.show(self.user, number))

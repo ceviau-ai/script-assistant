@@ -16,6 +16,8 @@ DATABASE_NAME = "requests.sqlite3"
 VERSION = 2
 
 QUESTION = "question"  # waits for the answer to the "clip" question
+SEVERAL = "several"  # several tasks in one request: they must be sent one at a time
+NOT_POSSIBLE = "not_possible"  # an export or a render, which the checker always refuses
 QUEUED = "queued"
 WRITING = "writing"
 PREVIEWING = "previewing"
@@ -29,7 +31,7 @@ REPLACED = "replaced"  # the text was changed, in a new request
 SENT = "sent"
 
 BUSY = (QUEUED, WRITING, PREVIEWING)
-WITHOUT_SCRIPT = (REFUSED, NO_PREVIEW, ERROR, CANCELLED, INTERRUPTED)
+WITHOUT_SCRIPT = (NOT_POSSIBLE, REFUSED, NO_PREVIEW, ERROR, CANCELLED, INTERRUPTED)
 MATCHES = ("yes", "no", "unsure")
 
 # A preview asked from the TD inbox or the library. It never changes the request.
@@ -220,13 +222,13 @@ class Store:
             database.execute("UPDATE runs SET status = ?, error = 'interrupted' "
                              "WHERE status IN (?, ?)", (FAILED, *RUN_BUSY))
 
-    def create(self, user, text, clip, status, replaces=None):
+    def create(self, user, text, clip, status, replaces=None, error=""):
         time = now()
         with self._open() as database:
             return database.execute(
                 "INSERT INTO requests (user_id, user_name, created, updated, text, clip, status, "
-                "replaces) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (user.id, user.name, time, time, text, clip, status, replaces)).lastrowid
+                "replaces, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (user.id, user.name, time, time, text, clip, status, replaces, error)).lastrowid
 
     def get(self, number, user_id=None):
         """One request, or None. With user_id, only if it belongs to that user."""

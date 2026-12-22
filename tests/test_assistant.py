@@ -212,6 +212,45 @@ class FlowTest(Case):
         self.assertEqual(self.wait(number)["status"], "ready")
         self.refuses(self.app.answer, USER, number, {"clip": "bin"})
 
+    def test_always_refused_before_the_model(self):
+        """self.answers is empty: a call to the model would fail."""
+        for text, words in (("Export an EDL of the timeline", "never export"),
+                            ("Start the render", "never prepare or start a render")):
+            shown = self.app.show(USER, self.app.create(USER, {"text": text}))
+            self.assertEqual((shown["status"], shown["busy"]), ("not_possible", False))
+            self.assertIn(words, shown["error"])
+            self.assertTrue(shown["can_change"] and shown["can_try_anyway"])
+        self.app.send(USER, shown["id"], {"without_script": True})
+        self.assertEqual(self.app.show(USER, shown["id"])["status"], "sent")
+        self.refuses(self.app.try_anyway, USER, shown["id"], {})
+
+    def test_several_tasks_before_the_model(self):
+        number = self.app.create(USER, {
+            "text": "Rename video track 2 to Drone and export an EDL"})
+        shown = self.app.show(USER, number)
+        self.assertEqual(shown["status"], "several")
+        self.assertFalse(shown["can_send"] or shown["can_send_without"])
+        self.assertEqual([part["text"] for part in shown["parts"]],
+                         ["Rename video track 2 to Drone", "Export an EDL"])
+        self.assertEqual([bool(part["refused"]) for part in shown["parts"]], [False, True])
+        self.ready(text=shown["parts"][0]["text"])
+        self.assertEqual(self.app.show(USER, number)["parts"], shown["parts"])  # still there
+        self.answers = [SCRIPT]
+        self.wait(self.app.create(USER, {"text": REQUEST, "replaces": number}))
+        self.assertEqual(self.app.show(USER, number)["status"], "replaced")
+
+    def test_try_anyway(self):
+        number = self.app.create(USER, {"text": "Lock audio track 1 and rename the timeline"})
+        self.refuses(self.app.try_anyway, OTHER, number, {}, status=404)
+        self.answers = [SCRIPT]
+        self.app.try_anyway(USER, number, {})
+        shown = self.wait(number)
+        self.assertEqual((shown["status"], shown["error"]), ("ready", ""))
+        self.refuses(self.app.try_anyway, USER, number, {})
+        number = self.app.create(USER, {"text": "Color every clip, then export an EDL"})
+        self.app.try_anyway(USER, number, {})
+        self.assertEqual(self.app.show(USER, number)["status"], "question")
+
     def test_change_my_request(self):
         shown = self.ready()
         self.answers = [SCRIPT]
@@ -459,6 +498,11 @@ class HttpTest(Case):
         listed = json.loads(self.ask("GET", "/api/requests")[2])["requests"]
         self.assertEqual(listed[0]["flag"], "not sure it matches")
 
+    def test_try_anyway_by_http(self):
+        number = json.loads(self.ask("POST", "/api/requests", {"text": "Export every clip"})[2])["id"]
+        status, _, text = self.ask("POST", f"/api/requests/{number}/anyway", {})
+        self.assertEqual((status, json.loads(text)["status"]), (200, "question"))
+
     def test_page_in_both_languages(self):
         for language in ("fr", "en"):
             _, headers, page = self.ask("GET", f"/?lang={language}")
@@ -529,6 +573,14 @@ class IdentityAndTextTest(unittest.TestCase):
             "max_text", "max_code", "max_name", "max_description"}
         self.assertEqual(used - PAGE["en"].keys(), set())
         self.assertNotRegex(script, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
+
+    def test_the_page_behaviour(self):
+        """No browser here: this only checks that the reviewed lines are still in the pages."""
+        web = {path.name: path.read_text(encoding="utf-8") for path in server.WEB_DIR.glob("*.js")}
+        self.assertIn('location.href = role === "td" ? "/inbox" : "/";', web["common.js"])
+        self.assertNotIn("location.reload", web["common.js"])
+        for name in ("app.js", "review.js"):
+            self.assertIn("alertBeside(control, error.message)", web[name])
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_the_page_script_is_valid(self):

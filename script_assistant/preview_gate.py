@@ -16,7 +16,7 @@ import sys
 from collections import Counter
 
 from .preview_rules import (
-    GETS_CURRENT, LEAVES_PROJECT, MAY_CHANGE_CURRENT, NEEDS_CURRENT_TIMELINE, NEW_NAME,
+    GETS_CURRENT, LEAVES_PROJECT, MAY_CHANGE_CURRENT, NEEDS_CURRENT_TIMELINE, NEW_NAME, PLACES_AT,
     READ_ONLY, SETS_CURRENT, USES_CURRENT, stale_after,
 )
 
@@ -103,6 +103,7 @@ class Gate:
         self.left_project = False
         self.place = (None, None)  # unique IDs of the open project and timeline
         self.playhead = None
+        self.timelines = {}  # {key of the timeline: its first frame, end and frame rate}
 
     # --- Entrance ------------------------------------------------------------------
 
@@ -174,18 +175,24 @@ class Gate:
     def check_stale(self, thing, name, args):
         if not self.recorded:
             return
-        key = self.key(thing)
-        if key in self.removed:
+        if self.key(thing) in self.removed:
             self.uncertain("removed", read=f"{thing._owner}.{name}")
+        change = self.earlier_change(thing, name, args)
+        if change:
+            self.uncertain("stale", read=f"{thing._owner}.{name}", change=change[0],
+                           change_line=change[1])
+
+    def earlier_change(self, thing, name, args):
+        """(name, line) of a recorded change that could give this read another answer, or None."""
+        key = self.key(thing)
         shown = [self.show(arg) for arg in args]
         earlier = [(change, change_args, line, True)
                    for change, change_args, line in self.by_object.get(key, ())]
         earlier += [(change, [], line, False) for change, line in self.by_name.items()]
         for change, change_args, line, same_object in earlier:
             if stale_after(change, change_args, name, shown, same_object):
-                self.uncertain("stale", read=f"{thing._owner}.{name}", change=change,
-                               change_line=line)
-                return
+                return change, line
+        return None
 
     def returns(self, owner, name):
         function = self.functions.get((owner, name))
@@ -219,6 +226,10 @@ class Gate:
             # Resolve only gives a playhead that can be trusted for the open timeline.
             opened = key == ("Timeline", self.place[1]) and key == self.open_timeline()
             event["playhead"] = self.playheads.get(key, self.playhead) if opened else None
+        target = self.target_timeline(thing, name)
+        if target is not None:
+            event["bounds"] = {**self.about(target), "changed": bool(
+                self.earlier_change(target, "GetEndFrame", ()))}
         self.emit({**event, **self.counts()})
         self.recorded += 1
         self.by_object.setdefault(key, []).append((name, event["args"], event["line"]))
@@ -259,6 +270,40 @@ class Gate:
         if isinstance(now, Thing):
             return self.key(now)
         return ("Timeline", now) if isinstance(now, str) else None
+
+    def target_timeline(self, thing, name):
+        """The timeline where this change would place something, or None if it is not known."""
+        if name not in PLACES_AT or self.left_project:
+            return None
+        found = self.timeline_of(thing)
+        if found is None and name == "AppendToTimeline":
+            found = self.current.get("timeline")
+            if found is None:
+                resolve = Thing(self, "Resolve", self.real_resolve)
+                project = self.look(resolve, "GetCurrentProject")
+                found = self.look(project, "GetCurrentTimeline") if project else None
+        return found if isinstance(found, Thing) and found._real is not None else None
+
+    @staticmethod
+    def timeline_of(thing):
+        """The timeline that the script went through to reach this object, or None."""
+        while thing._owner != "Timeline":
+            if not thing._source:
+                return None
+            thing = thing._source[0]
+        return thing
+
+    def about(self, timeline):
+        """What is needed to turn a frame number of this timeline into a timecode."""
+        key = self.key(timeline)
+        if key not in self.timelines:
+            settings = self.look(timeline, "GetSettings") or {}
+            self.timelines[key] = {
+                "first": self.look(timeline, "GetStartFrame"),
+                "end": self.look(timeline, "GetEndFrame"),
+                "start": self.look(timeline, "GetStartTimecode"),
+                "rate": str(settings.get("timelineFrameRate", ""))}
+        return self.timelines[key]
 
     def what_is_current(self, thing, kind):
         """The label of the current timeline or bin, for a change that does not name it."""
@@ -376,6 +421,10 @@ class Gate:
             if owner == "TimelineItem" and thing._real is not None:
                 label["track"] = self.look(thing, "GetTrackTypeAndIndex")
                 label["start"] = self.look(thing, "GetStart")
+                timeline = self.timeline_of(thing)
+                if timeline is not None and timeline._real is not None:
+                    label["clock"] = {name: self.about(timeline)[name]
+                                      for name in ("start", "rate")}
             elif owner == "MediaPoolItem" and thing._real is not None:
                 folder = self.look(thing, "GetParentFolder")
                 label["bin"] = self.look(folder, "GetName") if folder else None
