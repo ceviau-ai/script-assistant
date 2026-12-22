@@ -1,7 +1,9 @@
-"""Requests, scripts and previews, saved in SQLite.
+"""Requests, scripts, previews, TD decisions and the library, saved in SQLite.
 
 A request moves from one status to another with move(), which only succeeds from an
 expected status. So two clicks, or a click and the background work, cannot both win.
+
+Code is never changed in place. Every edit adds a script, and every approval adds a version.
 """
 
 import json
@@ -11,7 +13,7 @@ from contextlib import contextmanager
 from .preview import now
 
 DATABASE_NAME = "requests.sqlite3"
-VERSION = 1
+VERSION = 2
 
 QUESTION = "question"  # waits for the answer to the "clip" question
 QUEUED = "queued"
@@ -29,6 +31,10 @@ SENT = "sent"
 BUSY = (QUEUED, WRITING, PREVIEWING)
 WITHOUT_SCRIPT = (REFUSED, NO_PREVIEW, ERROR, CANCELLED, INTERRUPTED)
 MATCHES = ("yes", "no", "unsure")
+
+# A preview asked from the TD inbox or the library. It never changes the request.
+DONE, FAILED = "done", "failed"
+RUN_BUSY = (QUEUED, PREVIEWING)
 
 SCHEMA = """
 CREATE TABLE requests (
@@ -71,6 +77,74 @@ CREATE TABLE previews (
 );
 """
 
+# What version 2 adds, for the TD inbox and the library. Nothing of version 1 is changed.
+LIBRARY_SCHEMA = """
+CREATE TABLE items (                     -- the scripts of the library
+    id INTEGER PRIMARY KEY,
+    request_id INTEGER NOT NULL REFERENCES requests,
+    author TEXT NOT NULL,                -- who made the request
+    version_id INTEGER REFERENCES versions, -- the current one
+    withdrawn TEXT,                      -- when, or NULL
+    withdrawn_by TEXT NOT NULL DEFAULT '',
+    withdrawn_run INTEGER NOT NULL DEFAULT 0 -- only a later preview can bring it back
+);
+CREATE TABLE versions (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES items,
+    number INTEGER NOT NULL,
+    script_id INTEGER NOT NULL REFERENCES scripts,
+    preview_id INTEGER NOT NULL REFERENCES previews, -- the one that was approved
+    name TEXT NOT NULL,
+    description_fr TEXT NOT NULL,
+    description_en TEXT NOT NULL,
+    edited_by TEXT NOT NULL DEFAULT '',
+    approved TEXT NOT NULL,
+    approver_id TEXT NOT NULL,
+    approver TEXT NOT NULL,
+    resolve_version TEXT NOT NULL DEFAULT '',
+    UNIQUE (item_id, number)
+);
+CREATE TABLE drafts (                    -- code changed by a TD, not approved yet
+    id INTEGER PRIMARY KEY,
+    request_id INTEGER REFERENCES requests, -- either a request or a script of the library
+    item_id INTEGER REFERENCES items,
+    script_id INTEGER NOT NULL REFERENCES scripts,
+    editor_id TEXT NOT NULL,
+    editor TEXT NOT NULL,
+    created TEXT NOT NULL,
+    closed TEXT NOT NULL DEFAULT ''      -- '', discarded or approved
+);
+CREATE TABLE decisions (
+    request_id INTEGER PRIMARY KEY REFERENCES requests, -- only one decision for each
+    approved INTEGER NOT NULL,
+    decided TEXT NOT NULL,
+    td_id TEXT NOT NULL,
+    td TEXT NOT NULL,
+    comment TEXT NOT NULL,
+    version_id INTEGER REFERENCES versions
+);
+CREATE TABLE opened (                    -- which TD has seen the code of which script
+    script_id INTEGER NOT NULL REFERENCES scripts,
+    user_id TEXT NOT NULL,
+    at TEXT NOT NULL,
+    PRIMARY KEY (script_id, user_id)
+);
+CREATE TABLE runs (                      -- previews asked from the TD inbox or the library
+    id INTEGER PRIMARY KEY,
+    script_id INTEGER NOT NULL REFERENCES scripts,
+    user_id TEXT NOT NULL,
+    user_name TEXT NOT NULL,
+    by_td INTEGER NOT NULL,              -- only these count for an approval
+    text TEXT NOT NULL,
+    status TEXT NOT NULL,
+    updated TEXT NOT NULL,
+    error TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    preview_id INTEGER REFERENCES previews
+);
+CREATE INDEX runs_of_script ON runs (script_id, id);
+"""
+
 
 class StoreError(Exception):
     pass
@@ -83,16 +157,45 @@ def resting(row, status):
     return NO_PREVIEW if row["script_id"] else status
 
 
+def item_text(row):
+    """The words that a script of the library is found by."""
+    return ". ".join(part for part in (row["name"], row["description_fr"], row["description_en"])
+                     if part)
+
+
 class Store:
     def __init__(self, folder):
         folder.mkdir(parents=True, exist_ok=True)
         self.path = folder / DATABASE_NAME
         with self._open() as database:
             version = database.execute("PRAGMA user_version").fetchone()[0]
-            if version == 0:
-                database.executescript(f"BEGIN; {SCHEMA} PRAGMA user_version = {VERSION}; COMMIT;")
-            elif version != VERSION:
+            if version not in (0, 1, VERSION):
                 raise StoreError(f"{self.path.name} was made by another version of this tool.")
+            if version == 1:
+                self._backup(database, version)
+            if version != VERSION:
+                database.executescript(
+                    f"BEGIN IMMEDIATE; {'' if version else SCHEMA} {LIBRARY_SCHEMA} "
+                    f"PRAGMA user_version = {VERSION}; COMMIT;")
+
+    def _backup(self, database, version):
+        """A complete copy beside the database, before it changes. It never replaces a file."""
+        number = 0
+        while True:
+            path = self.path.with_name(
+                f"requests-v{version}-backup{f'-{number}' if number else ''}.sqlite3")
+            try:
+                path.touch(exist_ok=False)
+                break
+            except FileExistsError:
+                number += 1
+        copy = sqlite3.connect(path)
+        try:
+            database.backup(copy)
+            if copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise StoreError(f"The backup {path.name} is damaged. Nothing was changed.")
+        finally:
+            copy.close()
 
     @contextmanager
     def _open(self):
@@ -114,6 +217,8 @@ class Store:
                 database.execute(
                     "UPDATE requests SET status = ?, error = 'interrupted', error_detail = '' "
                     "WHERE id = ?", (resting(row, INTERRUPTED), row["id"]))
+            database.execute("UPDATE runs SET status = ?, error = 'interrupted' "
+                             "WHERE status IN (?, ?)", (FAILED, *RUN_BUSY))
 
     def create(self, user, text, clip, status, replaces=None):
         time = now()
@@ -169,3 +274,159 @@ class Store:
         with self._open() as database:
             row = database.execute("SELECT data FROM previews WHERE id = ?", (number,)).fetchone()
         return json.loads(row["data"]) if row else None
+
+    # --- Small helpers of the TD inbox and the library ---------------------------------
+
+    def _one(self, query, *values):
+        with self._open() as database:
+            return database.execute(query, values).fetchone()
+
+    def _all(self, query, *values):
+        with self._open() as database:
+            return database.execute(query, values).fetchall()
+
+    # --- Previews asked by a TD, or from the library -------------------------------------
+
+    def add_run(self, script_id, user, by_td, text):
+        with self._open() as database:
+            return database.execute(
+                "INSERT INTO runs (script_id, user_id, user_name, by_td, text, status, updated) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (script_id, user.id, user.name, int(by_td), text, QUEUED, now())).lastrowid
+
+    def run(self, number):
+        return self._one("SELECT * FROM runs WHERE id = ?", number)
+
+    def move_run(self, number, expected, status, **values):
+        values = {"status": status, "updated": now(), **values}
+        names = ", ".join(f"{name} = ?" for name in values)
+        marks = ", ".join("?" * len(expected))
+        with self._open() as database:
+            return database.execute(
+                f"UPDATE runs SET {names} WHERE id = ? AND status IN ({marks})",
+                (*values.values(), number, *expected)).rowcount == 1
+
+    def last_run(self, script_id, user_id=None, with_preview=False, after=0):
+        """The last preview of a script: by this user, or by any TD."""
+        who, values = ("user_id = ?", [user_id]) if user_id else ("by_td = 1", [])
+        return self._one(
+            f"SELECT * FROM runs WHERE script_id = ? AND id > ? AND {who}"
+            f"{' AND preview_id IS NOT NULL' if with_preview else ''} ORDER BY id DESC LIMIT 1",
+            script_id, after, *values)
+
+    # --- TD inbox ------------------------------------------------------------------------
+
+    def open_code(self, script_id, user_id):
+        with self._open() as database:
+            database.execute("INSERT OR IGNORE INTO opened VALUES (?, ?, ?)",
+                             (script_id, user_id, now()))
+
+    def has_opened(self, script_id, user_id):
+        return self._one("SELECT 1 FROM opened WHERE script_id = ? AND user_id = ?",
+                         script_id, user_id) is not None
+
+    def inbox(self, decided, limit=-1):
+        """Requests sent to the TD, newest first."""
+        return self._all(
+            "SELECT requests.*, decisions.approved AS approved FROM requests "
+            "LEFT JOIN decisions ON decisions.request_id = requests.id "
+            f"WHERE status = ? AND decided IS {'NOT ' if decided else ''}NULL "
+            "ORDER BY sent DESC, id DESC LIMIT ?", SENT, limit)
+
+    def decision(self, request_id):
+        return self._one("SELECT * FROM decisions WHERE request_id = ?", request_id)
+
+    def reject(self, request_id, user, comment):
+        """Return False if the request already has a decision."""
+        with self._open() as database:
+            return database.execute(
+                "INSERT OR IGNORE INTO decisions VALUES (?, 0, ?, ?, ?, ?, NULL)",
+                (request_id, now(), user.id, user.name, comment)).rowcount == 1
+
+    def draft(self, request_id=None, item_id=None, closed=""):
+        """The last edit of a request or of a script of the library, or None."""
+        return self._one(
+            "SELECT * FROM drafts WHERE request_id IS ? AND item_id IS ? AND closed = ? "
+            "ORDER BY id DESC LIMIT 1", request_id, item_id, closed)
+
+    def add_draft(self, user, source, origin, request_id=None, item_id=None):
+        """origin is the request that the code comes from. Its editor has seen the code."""
+        time = now()
+        with self._open() as database:
+            script_id = database.execute(
+                "INSERT INTO scripts (request_id, created, source) VALUES (?, ?, ?)",
+                (origin, time, source)).lastrowid
+            database.execute(
+                "INSERT INTO drafts (request_id, item_id, script_id, editor_id, editor, created) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (request_id, item_id, script_id, user.id, user.name, time))
+            database.execute("INSERT INTO opened VALUES (?, ?, ?)", (script_id, user.id, time))
+        return script_id
+
+    def discard_drafts(self, request_id=None, item_id=None):
+        """The edits stay in the database, but are not proposed any more."""
+        with self._open() as database:
+            database.execute(
+                "UPDATE drafts SET closed = 'discarded' "
+                "WHERE request_id IS ? AND item_id IS ? AND closed = ''", (request_id, item_id))
+
+    # --- Library -------------------------------------------------------------------------
+
+    def approve(self, user, values, request_id=None, item_id=None, comment=""):
+        """Add a version to the library: a new script for a request, or a script it has.
+
+        values are columns of versions. Everything is saved, or nothing.
+        """
+        time = now()
+        with self._open() as database:
+            if item_id is None:
+                item_id = database.execute(
+                    "INSERT INTO items (request_id, author) "
+                    "SELECT id, user_name FROM requests WHERE id = ?", (request_id,)).lastrowid
+            number = database.execute("SELECT COALESCE(MAX(number), 0) + 1 FROM versions "
+                                      "WHERE item_id = ?", (item_id,)).fetchone()[0]
+            values = {**values, "item_id": item_id, "number": number, "approved": time,
+                      "approver_id": user.id, "approver": user.name}
+            version_id = database.execute(
+                f"INSERT INTO versions ({', '.join(values)}) "
+                f"VALUES ({', '.join('?' * len(values))})", tuple(values.values())).lastrowid
+            database.execute("UPDATE items SET version_id = ?, withdrawn = NULL, "
+                             "withdrawn_by = '' WHERE id = ?", (version_id, item_id))
+            database.execute("UPDATE drafts SET closed = 'approved' "
+                             "WHERE request_id IS ? AND item_id IS ? AND closed = ''",
+                             (request_id, None if request_id else item_id))
+            if request_id is not None:  # fails if the request already has a decision
+                database.execute("INSERT INTO decisions VALUES (?, 1, ?, ?, ?, ?, ?)",
+                                 (request_id, time, user.id, user.name, comment, version_id))
+        return item_id
+
+    def withdraw(self, item_id, user):
+        with self._open() as database:
+            return database.execute(
+                "UPDATE items SET withdrawn = ?, withdrawn_by = ?, "
+                "withdrawn_run = (SELECT COALESCE(MAX(id), 0) FROM runs) "
+                "WHERE id = ? AND withdrawn IS NULL", (now(), user.name, item_id)).rowcount == 1
+
+    ITEM = ("SELECT items.id AS id, items.request_id AS request_id, author, withdrawn, "
+            "withdrawn_by, withdrawn_run, versions.id AS version_id, number, script_id, "
+            "preview_id, name, description_fr, description_en, edited_by, approved, approver, "
+            "resolve_version, source FROM items JOIN versions ON versions.id = items.version_id "
+            "JOIN scripts ON scripts.id = script_id ")
+
+    def items(self, withdrawn=False):
+        """The current version of each script of the library, newest first."""
+        return self._all(self.ITEM + ("" if withdrawn else "WHERE withdrawn IS NULL ")
+                         + "ORDER BY approved DESC, items.id DESC")
+
+    def examples(self):
+        """What the model can be given as an example. Withdrawn scripts never are."""
+        return [{"text": item_text(row), "source": row["source"]} for row in self.items()]
+
+    def item(self, number):
+        return self._one(self.ITEM + "WHERE items.id = ?", number)
+
+    def versions(self, item_id):
+        return self._all("SELECT * FROM versions WHERE item_id = ? ORDER BY number DESC", item_id)
+
+    def version(self, number):
+        return self._one("SELECT * FROM versions WHERE id = ?", number)

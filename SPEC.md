@@ -130,6 +130,8 @@ For now, use a simple role switch in development. Keep identity in one module so
 - Assistant page: request box, preview result, script behind a "Show code" button, status.
 - TD page: inbox, script, check results, approve / reject / edit.
 - Library page: approved scripts with description, author, date and Resolve version.
+- A library script keeps its fixed values (track number, color, names) as simple named lines at the top. The library shows them in plain words, for example "Video track: 2". The TD is warned if a value seems to be buried in the code; this does not block the approval.
+- The TD page always shows on which project and timeline a preview was made. If the TD previews on another project than the assistant, both results are shown.
 
 ## Build order: stop after each step for testing
 1. Project skeleton, config and README
@@ -140,6 +142,17 @@ For now, use a simple role switch in development. Keep identity in one module so
 6. Assistant page
 7. TD inbox and library
 8. Test run on a duplicated timeline
+   - Keep everything that talks to Resolve in one separate module, so that it can later become a small helper on each station (see "Later"). The rest of the tool must not assume that Resolve is on the same computer.
+
+## Later
+Not part of the 8 steps. Do not build it before it is asked for.
+- **Fill in the values of an approved script.** A library script keeps its values (track number, color, names) as simple named lines at the top. Later, assistants fill in these values in a small form, so one approved script works for any track or color. Each new set of values still needs its own check and preview.
+- **Central server, with a helper on each station.** The server holds the logins, requests, inbox, library and model. A small helper on each station talks to Resolve.
+  - The TD registers each station once.
+  - The helper only accepts approved work from that server.
+  - Never use Resolve's "Network" scripting setting.
+- **A menu item in Resolve** that opens the page. It does not list or run the scripts themselves.
+- **A dark interface** in the style of editing software. All colors and sizes are in one file, shared with the main web UI.
 
 ## Done when
 - A made-up function name is always caught by the checker.

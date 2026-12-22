@@ -1,7 +1,9 @@
 """Local web server. It only answers this computer.
 
-Pages:  /  the assistant page      /status  the configuration
-Data:   /api/...  JSON, only for the assistant page
+Pages:  /  the assistant page      /inbox  the TD inbox      /library  the approved scripts
+        /status  the configuration
+Data:   /api/...  JSON, only for these pages. Who can do what is checked in td.py, by the
+        functions that do the work, and never by the page.
 """
 
 import json
@@ -15,18 +17,27 @@ from ipaddress import ip_address
 from pathlib import Path
 from string import Template
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from .api_docs import DocsError
 from .api_index import create_index, index_state, load_index
-from .assistant import MAX_TEXT, Assistant, Refusal
+from .assistant import Assistant
 from .config import ConfigError
 from .i18n import TEXT
-from .identity import current_user, remember_language
+from .identity import ASSISTANT, TD, current_user, remember_language, remember_role
 from .page_text import PAGE
+from .refusal import MAX_TEXT, Refusal
+from .td import MAX_CODE, MAX_DESCRIPTION, MAX_NAME
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
-FILES = {"/app.js": "text/javascript", "/style.css": "text/css"}
+FILES = {"/common.js": "text/javascript", "/app.js": "text/javascript",
+         "/review.js": "text/javascript", "/inbox.js": "text/javascript",
+         "/library.js": "text/javascript", "/style.css": "text/css"}
+PAGES = {  # and their scripts
+    "/": ("common.js", "app.js"),
+    "/inbox": ("common.js", "review.js", "inbox.js"),
+    "/library": ("common.js", "review.js", "library.js"),
+}
 MAX_BODY = 64 * 1024  # bytes
 # The page loads nothing from elsewhere, and no other page can show it in a frame.
 SECURITY = {
@@ -77,13 +88,21 @@ def render_status(config, lang, error=""):
     return page.substitute(labels, lang=lang, rows=rows, message=message)
 
 
-def render_assistant(user):
+def render_page(user, path):
     text = PAGE[user.language]
-    page = Template((WEB_DIR / "assistant.html").read_text(encoding="utf-8"))
+    page = Template((WEB_DIR / "page.html").read_text(encoding="utf-8"))
     return page.substitute(
         lang=user.language, notice=escape(text["notice"]), settings=escape(text["settings"]),
-        user=escape(f"{user.name} · {text['roles'][user.role]}"),
-        labels=escape(json.dumps({**text, "max_text": MAX_TEXT}, ensure_ascii=False)))
+        user=escape(user.name), role=user.role, path=path,
+        scripts="\n".join(f'<script src="/{name}" defer></script>' for name in PAGES[path]),
+        requests=escape(text["nav_requests"]), library=escape(text["nav_library"]),
+        inbox=f'<a href="/inbox">{escape(text["nav_inbox"])}</a>' if user.role == TD else "",
+        role_label=escape(text["role"]), role_note=escape(text["role_note"]),
+        roles="".join(f'<option value="{role}"{" selected" if role == user.role else ""}>'
+                      f'{escape(text["roles"][role])}</option>' for role in (ASSISTANT, TD)),
+        labels=escape(json.dumps({
+            **text, "max_text": MAX_TEXT, "max_code": MAX_CODE, "max_name": MAX_NAME,
+            "max_description": MAX_DESCRIPTION}, ensure_ascii=False)))
 
 
 def local_address(host):
@@ -143,8 +162,10 @@ def create_server(config, assistant=Assistant):
                 return False
 
         def get(self, url):
-            if url.path == "/":
-                self.send_body(render_assistant(self.user))
+            if url.path == "/inbox" and self.user.role != TD:
+                self.redirect("/")
+            elif url.path in PAGES:
+                self.send_body(render_page(self.user, url.path))
             elif url.path == "/status":
                 self.send_body(render_status(config, self.user.language))
             elif url.path in FILES:
@@ -157,6 +178,15 @@ def create_server(config, assistant=Assistant):
             elif re.fullmatch(r"/api/requests/\d{1,15}", url.path):
                 number = int(url.path.rsplit("/", 1)[1])
                 self.send_json(server.assistant.show(self.user, number))
+            elif url.path == "/api/inbox":
+                self.send_json(server.assistant.inbox.listing(self.user))
+            elif url.path == "/api/library":
+                asked = parse_qs(url.query)
+                self.send_json(server.assistant.library.listing(
+                    self.user, asked.get("q", [""])[0], asked.get("withdrawn") == ["1"]))
+            elif re.fullmatch(r"/api/(inbox|library)/\d{1,15}", url.path):
+                _, _, place, number = url.path.split("/")
+                self.send_json(getattr(server.assistant, place).show(self.user, int(number)))
             else:
                 self.send_error(404)
 
@@ -178,6 +208,14 @@ def create_server(config, assistant=Assistant):
                 return
             values = self.read_json()
             assistant = server.assistant
+            if path == "/api/role":
+                self.change_role(values)
+                return
+            match = re.fullmatch(r"/api/(inbox|library)/(\d{1,15})/(\w+)", path)
+            if match:
+                self.post_td(getattr(assistant, match[1]), match[1], int(match[2]), match[3],
+                             values)
+                return
             if path == "/api/requests":
                 number = assistant.create(self.user, values)
             else:
@@ -190,6 +228,30 @@ def create_server(config, assistant=Assistant):
                           "preview": assistant.preview_again, "send": assistant.send}[match[2]]
                 action(self.user, number, values)
             self.send_json(assistant.show(self.user, number))
+
+        def post_td(self, desk, place, number, name, values):
+            shared = {"open": desk.open, "edit": desk.edit, "discard": desk.discard,
+                      "preview": desk.preview, "approve": desk.approve, "cancel": desk.cancel}
+            own = {"reject": desk.reject} if place == "inbox" else {
+                "withdraw": desk.withdraw, "code": desk.code, "try": desk.try_out}
+            action = {**shared, **own}.get(name)
+            if not action:
+                self.send_error(404)
+                return
+            answer = action(self.user, number, values)
+            self.send_json(answer or desk.show(self.user, number))
+
+        def change_role(self, values):
+            """Development only: the main web UI's login will replace this."""
+            if values.get("role") not in (ASSISTANT, TD):
+                raise Refusal(PAGE[self.user.language]["bad_request"], 400)
+            self.send_json({}, cookie=remember_role(values["role"]))
+
+        def redirect(self, path):
+            self.send_response(303)
+            self.send_header("Location", path)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def read_json(self):
             refusal = Refusal(PAGE[self.user.language]["bad_request"], 400)
@@ -211,15 +273,13 @@ def create_server(config, assistant=Assistant):
             except DocsError as error:
                 self.send_body(render_status(config, self.user.language, str(error)), 500)
                 return
-            self.send_response(303)
-            self.send_header("Location", f"/status?lang={self.user.language}")
-            self.send_header("Content-Length", "0")
-            self.end_headers()
+            self.redirect(f"/status?lang={self.user.language}")
 
-        def send_json(self, values, status=200):
-            self.send_body(json.dumps(values, ensure_ascii=False), status, "application/json")
+        def send_json(self, values, status=200, cookie=None):
+            self.send_body(json.dumps(values, ensure_ascii=False), status, "application/json",
+                           cookie)
 
-        def send_body(self, text, status=200, kind="text/html"):
+        def send_body(self, text, status=200, kind="text/html", cookie=None):
             body = text.encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", f"{kind}; charset=utf-8")
@@ -227,7 +287,9 @@ def create_server(config, assistant=Assistant):
             for name, value in SECURITY.items():
                 self.send_header(name, value)
             if kind == "text/html":
-                self.send_header("Set-Cookie", remember_language(self.user.language))
+                cookie = remember_language(self.user.language)
+            if cookie:
+                self.send_header("Set-Cookie", cookie)
             self.end_headers()
             self.wfile.write(body)
 

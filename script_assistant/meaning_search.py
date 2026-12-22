@@ -10,15 +10,18 @@ import hashlib
 import json
 import math
 import os
+import threading
 from array import array
 from pathlib import Path
 
-from .api_search import best_fields, search, tokenize
+from .api_search import best_fields, search, shared_words, tokenize
 from .ollama import ModelError, embed
 
 VECTORS_NAME = "api_vectors.json"
 FORMAT = 1  # raise this when the texts given to the model change
 BATCH = 64
+CLOSE = 0.62
+CLOSE_WORDS = 0.6  # of the words of the request
 RANK_OFFSET = 20  # the usual way to merge two rankings: 1 / (offset + rank)
 
 
@@ -51,6 +54,18 @@ def find_notes(config, request, notes, limit):
         return by_words[:limit]
     order = sorted(range(len(notes)), key=lambda position: -closeness[position])
     return merge(by_words, [notes[position] for position in order])[:limit]
+
+
+def closest(config, request, texts):
+    """Return (how close the request is to each text, the least that counts as close).
+
+    Measured with bge-m3 on 19 requests and 6 short descriptions, in both languages: the right
+    description got 0.62 or more, and the others stayed under 0.62, except for two similar tasks.
+    """
+    try:
+        return compare(config, request, texts), CLOSE
+    except ModelError:
+        return [shared_words(request, text) for text in texts], CLOSE_WORDS
 
 
 def merge(*rankings):
@@ -105,7 +120,7 @@ def _load(config):
 def _save(config, vectors):
     """Only numbers and fingerprints are saved, no text. Failing to save is harmless."""
     path = config.data_dir / VECTORS_NAME
-    temporary = Path(f"{path}.{os.getpid()}.tmp")
+    temporary = Path(f"{path}.{os.getpid()}.{threading.get_ident()}.tmp")
     try:
         temporary.write_text(json.dumps({
             "format": FORMAT, "model": config.ollama_search_model,

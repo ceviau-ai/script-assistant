@@ -1,4 +1,9 @@
-"""Text of the assistant page. In French, technical terms stay in English."""
+"""Text of the assistant page. In French, technical terms stay in English.
+
+The text of the TD inbox and the library is in td_text.py, and is added at the end.
+"""
+
+from .td_text import TD_TEXT
 
 PAGE = {
     "fr": {
@@ -42,7 +47,8 @@ PAGE = {
             "sent": "Envoyée au TD",
         },
         "flags": {"no": "ne correspond pas", "unsure": "correspondance incertaine",
-                  "none": "sans script"},
+                  "none": "sans script", "incomplete": "preview incomplète",
+                  "no_preview": "preview à faire"},
         "refused_title": "L'outil n'a pas réussi à écrire un script sûr",
         "refused_text": "Le checker a refusé les {limit} tentatives. Rien n'a été lancé. Vous "
                         "pouvez changer votre demande, ou l'envoyer au TD sans script.",
@@ -94,8 +100,8 @@ PAGE = {
         "sent_title": "Envoyée au TD",
         "sent_script": "Envoyée le {time}, avec le script et la preview ci-dessous.",
         "sent_no_script": "Envoyée le {time}, sans script.",
-        "sent_note": "La page du TD n'existe pas encore : la demande est enregistrée sur cet "
-                     "ordinateur.",
+        "sent_note": "Le TD n'a pas encore répondu. Sa décision et son commentaire seront "
+                     "affichés ici.",
         "your_answer": "Correspond à la demande",
         "your_comment": "Commentaire",
         "lost": "L'outil ne répond pas. Vérifier qu'il est lancé dans le Terminal.",
@@ -152,7 +158,8 @@ PAGE = {
             "interrupted": "Interrupted", "replaced": "Replaced", "sent": "Sent to TD",
         },
         "flags": {"no": "does not match", "unsure": "not sure it matches",
-                  "none": "without a script"},
+                  "none": "without a script", "incomplete": "incomplete preview",
+                  "no_preview": "needs a preview"},
         "refused_title": "The tool could not write a safe script",
         "refused_text": "The checker refused all {limit} attempts. Nothing was run. You can change "
                         "your request, or send it to the TD without a script.",
@@ -203,7 +210,8 @@ PAGE = {
         "sent_title": "Sent to TD",
         "sent_script": "Sent on {time}, with the script and the preview below.",
         "sent_no_script": "Sent on {time}, without a script.",
-        "sent_note": "The TD page does not exist yet: the request is saved on this computer.",
+        "sent_note": "The TD has not answered yet. The decision and the comment will be shown "
+                     "here.",
         "your_answer": "Matches the request",
         "your_comment": "Comment",
         "lost": "The tool does not answer. Check that it is running in the Terminal.",
@@ -220,3 +228,6 @@ PAGE = {
         "bad_request": "The server refused this request.",
     },
 }
+
+for _language, _text in TD_TEXT.items():
+    PAGE[_language].update(_text)

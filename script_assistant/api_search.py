@@ -188,6 +188,17 @@ def search_keys(index, query, limit=2):
     return [result[-1] for result in sorted(results, key=lambda r: r[:-1])[:limit]]
 
 
+def shared_words(query, text):
+    """The part of the words of the query that the text has too, from 0 to 1."""
+    wanted = [word for word in dict.fromkeys(tokenize(query))
+              if word not in STOPWORDS and not word.isdigit()]
+    known = set(tokenize(text))
+    known |= {other for word in known for other in _alternatives(word)}
+    return sum(max((closeness for word, closeness in _alternatives(wanted_word).items()
+                    if word in known), default=0)
+               for wanted_word in wanted) / len(wanted) if wanted else 0
+
+
 def best_fields(fields, query, limit, matching_only=False):
     """The entries ({"name", "description"}) that share the most words with the query.
 

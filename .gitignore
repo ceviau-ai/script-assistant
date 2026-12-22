@@ -3,6 +3,9 @@
 
 # Local database and Resolve API index
 /data/
+*.sqlite3
+*.sqlite3-*
+*.sqlite3.*
 api_index.json
 api_report.md
 

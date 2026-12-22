@@ -15,7 +15,7 @@ from .checker_rules import (
     LOADS_SETTINGS, PATH_SETTINGS, RENDERS, UNCLEAR_SETTINGS, USES_NETWORK, WRITES_MEDIA,
 )
 from .clip_question import BIN, OBJECTS, TIMELINE, clip_places
-from .meaning_search import find_functions, find_notes
+from .meaning_search import closest, find_functions, find_notes
 from .ollama import chat
 from .style_limits import limits_text
 
@@ -23,6 +23,7 @@ MAX_ATTEMPTS = 3
 MAX_FUNCTIONS = 12  # found by the search; the ones needed to reach them are added
 MAX_FIELDS = 12  # keys shown for one dict; some have more than 100
 MAX_NOTES = 3
+MAX_EXAMPLE = 2000  # characters: a prompt that is too long is an error for Ollama
 EXAMPLE_PATH = Path(__file__).resolve().parent / "prompts" / "example.py"
 
 ACCEPTED, REFUSED, QUESTION = "accepted", "refused", "question"
@@ -114,16 +115,18 @@ class Result:
     by_meaning: bool = True  # False if only the word search could be used
 
 
-def write_script(config, index, request, clip=None, ask=chat, progress=lambda attempt: None):
+def write_script(config, index, request, clip=None, ask=chat, progress=lambda attempt: None,
+                 approved=()):
     """clip is the assistant's answer to the "clip" question: "bin", "timeline" or None.
 
     ask(config, messages) returns an ollama.Reply. Raises ollama.ModelError.
     progress(number) is called before each attempt.
+    approved are scripts of the library that can be the example: {"text", "source"}.
     """
     places = {clip} if clip else clip_places(request)
     if places is None:
         return Result(QUESTION)
-    prompt, by_meaning = make_prompt(config, index, request, places)
+    prompt, by_meaning = make_prompt(config, index, request, places, approved)
     messages = prompt
     attempts = []
     for number in range(1, MAX_ATTEMPTS + 1):
@@ -172,7 +175,7 @@ def refusals_text(problems):
 # --- What the model is given ----------------------------------------------------
 
 
-def make_prompt(config, index, request, places):
+def make_prompt(config, index, request, places, approved=()):
     """Return (messages, True if the search by meaning was used)."""
     found, by_meaning = find_functions(config, index, request)
     functions = choose_functions(index, request, found, places)
@@ -184,9 +187,27 @@ def make_prompt(config, index, request, places):
     if len(places) == 1:
         parts.append(CLIP_MEANING[next(iter(places))])
     parts.append(f"Request: {request.strip()}")
-    system = SYSTEM.format(limits=limits_text(), example=EXAMPLE_PATH.read_text(encoding="utf-8"))
+    system = SYSTEM.format(limits=limits_text(), 
+                           example=choose_example(config, index, request, approved))
     return [{"role": "system", "content": system},
             {"role": "user", "content": "\n\n".join(parts)}], by_meaning
+
+
+def choose_example(config, index, request, approved):
+    """The approved script that is closest to the request, or the built-in example.
+
+    Only one, because the model is small. A script approved before an update of Resolve or of
+    the checker may not pass any more, so it is checked again.
+    """
+    approved = [entry for entry in approved if len(entry["source"]) <= MAX_EXAMPLE]
+    if approved:
+        closeness, least = closest(config, request, [entry["text"] for entry in approved])
+        for position in sorted(range(len(approved)), key=lambda number: -closeness[number]):
+            if closeness[position] < least:
+                break
+            if not check_script(approved[position]["source"], index):
+                return approved[position]["source"].rstrip() + "\n"
+    return EXAMPLE_PATH.read_text(encoding="utf-8")
 
 
 def always_refused(function, types):

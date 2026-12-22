@@ -1,0 +1,149 @@
+"use strict";
+// What every page uses. It shows what the server says, and only ever inserts it as text.
+
+const T = JSON.parse(document.body.dataset.labels);
+const COLON = document.documentElement.lang === "fr" ? " :" : ":";
+const $ = (id) => document.getElementById(id);
+
+
+/** el("p.soft", {title: "x"}, "text", otherElement, null) */
+function el(kind, options, ...children) {
+  const [tag, ...classes] = kind.split(".");
+  const node = document.createElement(tag);
+  if (classes.length) node.className = classes.join(" ");
+  for (const [name, value] of Object.entries(options || {})) {
+    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else if (name in node) node[name] = value;
+    else node.setAttribute(name, value);
+  }
+  node.append(...children.flat().filter((child) => child !== null && child !== ""));
+  return node;
+}
+
+const button = (label, action, kind = "button") =>
+  el(kind, { type: "button", onclick: action }, label);
+
+async function call(path, values) {
+  let response;
+  try {
+    response = await fetch(path, values === undefined ? {} : {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(values),
+    });
+  } catch {
+    throw new Error(T.lost);
+  }
+  const answer = await response.json().catch(() => ({ error: T.bad_request }));
+  if (!response.ok) throw new Error(answer.error || T.bad_request);
+  return answer;
+}
+
+function alertUser(message) {
+  $("alert").replaceChildren(...(message ? [el("p.box.danger", null, message)] : []));
+  if (message) $("alert").scrollIntoView({ block: "nearest" });
+}
+
+async function checkProblems() {
+  let problems = [];
+  try {
+    problems = (await call("/api/problems")).problems;
+  } catch { /* each page says when the server does not answer */ }
+  $("problems").replaceChildren(...(problems.length ? [el("div.box.warn", null,
+    el("strong", null, T.health_title),
+    el("ul", null, problems.map((problem) => el("li", null, problem))),
+    button(T.health_again, (event) => {
+      event.target.disabled = true;
+      checkProblems();
+    }))] : []));
+}
+
+// --- Previews and code ---------------------------------------------------------------
+
+/** One preview, beside what was asked. options: text, asked, again, warning, by. */
+function previewCard(data, options) {
+  return el("section.card.stack", null,
+    data.serious ? el("p.box.danger", null, el("strong", null, data.serious)) : null,
+    data.warning ? el("div.box.danger", null, el("strong", null, data.warning),
+      el("ul", null, data.reasons.map((reason) => el("li", null, reason)))) : null,
+    el("div.row", null, el("h2", null, data.title), options.again || null),
+    options.by ? el("p.soft", null, options.by) : null,
+    el("dl.place", { title: data.timeline_detail }, data.place.map(([name, value]) =>
+      el("div", null, el("dt", null, name + COLON), el("dd", null, value)))),
+    options.warning ? el("p.box.warn", null, options.warning) : null,
+    el("div.compare", null,
+      el("div.asked", null, el("h3", null, options.asked || T.you_asked),
+        el("p.quote", null, options.text)),
+      el("div", null, el("h3", null, data.summary),
+        data.nothing ? el("p.sentence", null, data.nothing) : null,
+        data.changes.map(change),
+        data.exit ? el("p.note", null, data.exit) : null)),
+    el("p.soft", null, [data.assumed, data.valid, data.sent].filter(Boolean).join(" ")));
+}
+
+function change(data) {
+  const items = (labels) => el("ul", null, labels.map((label) => el("li", null, label)));
+  return el(data.danger ? "article.change.danger" : "article.change", null,
+    data.danger ? el("span.badge", null, data.danger) : null,
+    el("p.sentence", null, data.sentence),
+    data.notes.map((note) => el("p.note", null, note)),
+    data.objects.length ? el("details", { open: data.objects.length <= 10 },
+      el("summary", null, `${T.on} (${data.objects.length})`), items(data.objects)) : null,
+    el("details", null, el("summary", null, T.details),
+      el("p", null, el("code", null, data.call)),
+      el("p.soft", null, [data.times, data.lines, data.description].filter(Boolean).join(" · ")),
+      data.into ? el("p.soft", null, data.into) : null,
+      data.on.length ? items(data.on) : null));
+}
+
+function said(data) {
+  if (!data.said.length) return null;
+  return el("section.said", null, el("h3", null, T.said), el("p.soft", null, T.said_note),
+    el("pre", null, data.said.join("\n")));
+}
+
+/** A button that shows and hides the code. */
+function codeBox(source, { show = T.show_code, hide = T.hide_code, note = T.code_note } = {}) {
+  const block = el("div", { hidden: true }, note ? el("p.soft", null, note) : null,
+    el("pre", null, source));
+  const toggle = button(show, () => {
+    block.hidden = !block.hidden;
+    toggle.textContent = block.hidden ? show : hide;
+    toggle.setAttribute("aria-expanded", String(!block.hidden));
+  });
+  toggle.setAttribute("aria-expanded", "false");
+  return el("section", null, toggle, block);
+}
+
+const commentField = () => el("textarea", { rows: 2, maxLength: T.max_text });
+
+/** What the TD answered: on the assistant page and in the inbox. */
+function decided(decision) {
+  return el(`section.box.stack.${decision.approved ? "good" : "danger"}`, null,
+    el("h2", null, decision.title), el("p", null, decision.message),
+    decision.comment ? el("p.quote", null, `${T.td_comment}${COLON} ${decision.comment}`) : null,
+    decision.edited ? el("p", null, decision.edited) : null,
+    decision.item ? el("p", null, el("a", { href: `/library#${decision.item}` }, T.see_library))
+      : null);
+}
+
+// --- Header ---------------------------------------------------------------------------
+
+for (const link of document.querySelectorAll("#languages a")) {
+  if (link.dataset.lang === document.documentElement.lang) link.setAttribute("aria-current", "true");
+  link.addEventListener("click", (event) => { // keep what is open
+    event.preventDefault();
+    location.href = `${link.href}${location.hash}`;
+  });
+}
+for (const link of document.querySelectorAll("#pages a")) {
+  if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
+}
+$("role").addEventListener("change", async (event) => {
+  try {
+    await call("/api/role", { role: event.target.value });
+    location.reload(); // the server sends an assistant away from the TD inbox
+  } catch (error) {
+    alertUser(error.message);
+  }
+});

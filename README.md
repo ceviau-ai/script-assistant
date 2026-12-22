@@ -4,11 +4,11 @@ Describe a DaVinci Resolve task in plain French or English. The tool drafts a
 Python script, checks it, previews it, and sends it to a technical director for
 approval. Everything runs locally. See [SPEC.md](SPEC.md) for the full design.
 
-**Status: step 6 of 8, built, not yet tested by a person.** What to try is in
+**Status: step 7 of 8, built, not yet tested by a person.** What to try is in
 [TESTING.md](TESTING.md). On a local web page, an assistant describes a task. The tool writes a
 script with a local model, checks it, and previews what it would change in the open project.
-The assistant compares the preview with the request, and sends both to the TD. The TD's page
-comes in step 7. The same work can be done from the command line. The preview had a first test
+The assistant compares the preview with the request, and sends both to the TD. The TD approves,
+rejects or edits the script, and approved scripts join a shared library. The same work can be done from the command line. The preview had a first test
 in Resolve: see [what was tested](#what-was-tested-in-resolve).
 
 ## Requirements
@@ -66,19 +66,83 @@ Open the address it prints. Press Ctrl+C to stop.
 - **Before sending, the open project and timeline are compared with those of the preview.** If
   they are different, or cannot be read, nothing is sent. The comparison does not see an edit
   made inside the same timeline: preview again after any edit.
-- An incomplete preview can be sent, but keeps its warning. Step 7 must not offer to approve it.
+- An incomplete preview can be sent, but keeps its warning. The TD cannot approve it.
 - **Change my request** makes a new request. The old one stays in the list, as "Replaced" or
   "Sent to TD".
 - If the program stops during the work, the request is marked "Interrupted".
-- "Send to TD" only saves the request in `data_dir/requests.sqlite3`, until step 7.
+- The decision of the TD and the comment are shown on the request.
 
 Common functions have a reviewed plain sentence, in `script_assistant/preview_sentences.py`.
 For any other, the page says that there is none, and names the function.
 
-The user name, role and language come from `script_assistant/identity.py` only. For now it gives
-one fixed user, and there is no login.
-
 The configuration and the API index are at `/status`.
+
+## Roles
+
+The switch at the top right chooses Assistant or TD. **It is for development only: there is no
+login, so anyone at this computer can choose TD.** The user name, role and language come from
+`script_assistant/identity.py` only, so a real login can replace it.
+
+The server checks the role on every TD action, and refuses an assistant who calls one directly.
+Hiding the buttons is only for comfort.
+
+## TD inbox
+
+`/inbox` lists the requests that were sent, newest first. "No", "Not sure", incomplete previews
+and requests without a script have a flag. Each request shows the assistant's comment, the
+preview with its project and timeline, the checker's result, the values of the script and its
+code.
+
+| Action | Rule |
+|---|---|
+| **Approve** | Needs a name, and a description in French or in English. The server refuses if the checker refuses the code, if the last preview of this exact code is missing or incomplete, or if this TD has not opened the code. |
+| **Reject** | Needs a comment, which the assistant sees. |
+| **Edit** | Saves a new script, checks it, then previews it. The assistant's original is kept. The TD who saved it has seen it; another TD must open it. |
+| **Write a script** | For a request without one, with the same rules. |
+
+- The code is only sent to the page when the TD opens it. The server records who opened which code.
+- "No" and "Not sure" do not block an approval: the TD decides.
+- If the TD previews on another project or timeline than the assistant, both results are shown.
+  The last preview is the one that counts for the approval.
+- A request gets one decision. The assistant can start a new request from it.
+
+## Library
+
+`/library` shows the approved scripts: name, description, author, approver, date and Resolve
+version. The author is the person who made the request. Assistants can open a script and preview
+it in the project that is open. **There is no way to run one: that is step 8.**
+
+- The search works in French and in English, by words and by meaning. While the model writes, or
+  without Ollama, it uses words only, and says so. Two descriptions, one per language, then help.
+- Every version is kept. An edit becomes a new version once it is approved, with the same rules.
+  Until then, assistants see the current version.
+- **Withdraw** hides a script from assistants and from the model. Nothing is deleted. To bring it
+  back, the TD makes a new, complete preview and approves it, which adds a version.
+
+**Values.** A library script should name its values at the top, one per line:
+
+```python
+VIDEO_TRACK = 2
+MARKER_COLOR = "Blue"
+```
+
+The library shows them in plain words: "Video track: 2", "Marker color: Blue". The words are in
+`script_assistant/named_values.py`; an unknown name is shown as it is written. The TD is warned
+when a value seems to be buried in the code. This is a guess, and does not block the approval.
+The model is not asked to write scripts this way, because that would change its tested prompt.
+
+**Examples for the model.** The approved script that is closest to a request replaces the
+built-in example. If none is close enough, the built-in one is used. A script longer than 2000
+characters is never used, because the small model has little room, nor is one that the checker
+refuses now. The `write` command and the evaluation always use the built-in example, so that
+their results can be compared. **The effect on the score of the model was not measured.**
+
+## Database
+
+Everything is in `data_dir/requests.sqlite3`. The first start of step 7 adds the tables of the TD
+inbox and the library. Just before, it saves a copy beside it, `requests-v1-backup.sqlite3`. An
+older version of the tool cannot open the new database: to go back, use that copy. Git ignores
+the database and its copies, wherever `data_dir` is.
 
 ## API index
 
@@ -130,6 +194,7 @@ that run.
 |---|---|
 | Style limits given to the model | `script_assistant/style_limits.py`; a test confirms that the checker enforces each one |
 | Example script | `script_assistant/prompts/example.py`; a test confirms that it passes |
+| What a TD starts from to write a script | `script_assistant/prompts/start.py`; a test confirms that it passes |
 | Notes | `notes/`, by copying `TEMPLATE.md` |
 
 ### Compare models
@@ -346,7 +411,7 @@ python3 -m unittest
 
 | Path | Contents |
 |---|---|
-| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, preview, storage, background work, interface text, web pages |
+| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, preview, TD inbox and library, storage, background work, interface text, web pages |
 | `notes/` | One short Markdown file per technical note; copy `TEMPLATE.md` |
 | `evaluation/` | Requests to compare models, their results, and the live test of the preview |
 | `TESTING.md` | What a person must still try by hand |

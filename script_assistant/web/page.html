@@ -5,17 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Script Assistant</title>
 <link rel="stylesheet" href="/style.css">
-<script src="/app.js" defer></script>
+$scripts
 </head>
-<body data-labels="$labels">
+<body data-labels="$labels" data-role="$role">
 <p class="notice">$notice</p>
 <header>
   <h1>Script Assistant</h1>
-  <span class="user">$user</span>
-  <a href="/status">$settings</a>
-  <nav>
-    <a href="/?lang=fr" lang="fr" title="Français" data-lang="fr">FR</a>
-    <a href="/?lang=en" lang="en" title="English" data-lang="en">EN</a>
+  <nav id="pages">
+    <a href="/">$requests</a>
+    $inbox
+    <a href="/library">$library</a>
+    <a href="/status">$settings</a>
+  </nav>
+  <label class="user" title="$role_note">$user · $role_label <select id="role">$roles</select></label>
+  <nav id="languages">
+    <a href="$path?lang=fr" lang="fr" title="Français" data-lang="fr">FR</a>
+    <a href="$path?lang=en" lang="en" title="English" data-lang="en">EN</a>
   </nav>
 </header>
 <div id="problems" role="status"></div>

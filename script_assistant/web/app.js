@@ -1,53 +1,11 @@
 "use strict";
-// The assistant page. It shows what the server says, and only ever inserts it as text.
-
-const T = JSON.parse(document.body.dataset.labels);
-const COLON = document.documentElement.lang === "fr" ? " :" : ":";
-const $ = (id) => document.getElementById(id);
+// The assistant page: requests, previews, and the answer of the TD.
 
 let selected = Number(location.hash.slice(1)) || null; // null: a new request
 let shown = null; // the last request received
 let editing = false; // changing the text of the request shown
 let timer = null;
 let turn = 0; // answers to an older question are ignored
-
-/** el("p.soft", {title: "x"}, "text", otherElement, null) */
-function el(kind, options, ...children) {
-  const [tag, ...classes] = kind.split(".");
-  const node = document.createElement(tag);
-  if (classes.length) node.className = classes.join(" ");
-  for (const [name, value] of Object.entries(options || {})) {
-    if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
-    else if (name in node) node[name] = value;
-    else node.setAttribute(name, value);
-  }
-  node.append(...children.flat().filter((child) => child !== null && child !== ""));
-  return node;
-}
-
-const button = (label, action, kind = "button") =>
-  el(kind, { type: "button", onclick: action }, label);
-
-async function call(path, values) {
-  let response;
-  try {
-    response = await fetch(path, values === undefined ? {} : {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(values),
-    });
-  } catch {
-    throw new Error(T.lost);
-  }
-  const answer = await response.json().catch(() => ({ error: T.bad_request }));
-  if (!response.ok) throw new Error(answer.error || T.bad_request);
-  return answer;
-}
-
-function alertUser(message) {
-  $("alert").replaceChildren(...(message ? [el("p.box.danger", null, message)] : []));
-  if (message) $("alert").scrollIntoView({ block: "nearest" });
-}
 
 // --- Loading ------------------------------------------------------------------------
 
@@ -120,20 +78,6 @@ async function act(path, values, control, label) {
   }
 }
 
-async function checkProblems() {
-  let problems = [];
-  try {
-    problems = (await call("/api/problems")).problems;
-  } catch { /* refresh() says when the server does not answer */ }
-  $("problems").replaceChildren(...(problems.length ? [el("div.box.warn", null,
-    el("strong", null, T.health_title),
-    el("ul", null, problems.map((problem) => el("li", null, problem))),
-    button(T.health_again, (event) => {
-      event.target.disabled = true;
-      checkProblems();
-    }))] : []));
-}
-
 // --- Drawing ------------------------------------------------------------------------
 
 function drawList(requests) {
@@ -165,7 +109,7 @@ function draw() {
   else {
     parts = [asked(request), sent(request), trouble(request),
       request.preview && preview(request), request.preview && said(request.preview),
-      code(request), sendForm(request), sendWithout(request)];
+      request.code && codeBox(request.code), sendForm(request), sendWithout(request)];
   }
   $("main").replaceChildren(...parts.filter(Boolean));
 }
@@ -222,13 +166,14 @@ function working(request) {
 
 function sent(request) {
   if (!request.sent) return null;
-  const { message, matches, comment } = request.sent;
-  return el(`section.box.stack.${matches === "no" || matches === "unsure" ? "warn" : "info"}`, null,
+  const { message, matches, comment, decision } = request.sent;
+  const box = el(`section.box.stack.${matches === "no" || matches === "unsure" ? "warn" : "info"}`, null,
     el("h2", null, T.sent_title), el("p", null, message),
     matches ? el("p", null, el("strong", null,
       `${matches === "yes" ? "" : "⚑ "}${T.your_answer}${COLON} ${T.match[matches]}`)) : null,
     comment ? el("p.quote", null, `${T.your_comment}${COLON} ${comment}`) : null,
-    el("p.soft", null, T.sent_note));
+    decision ? null : el("p.soft", null, T.sent_note));
+  return decision ? el("div.stack", null, decided(decision), box) : box;
 }
 
 /** Why there is no preview, or what happened to the last try. */
@@ -251,61 +196,11 @@ function previewAgain(request, kind = "button") {
   return again;
 }
 
-function preview(request) {
-  const data = request.preview;
-  return el("section.card.stack", null,
-    data.serious ? el("p.box.danger", null, el("strong", null, data.serious)) : null,
-    data.warning ? el("div.box.danger", null, el("strong", null, data.warning),
-      el("ul", null, data.reasons.map((reason) => el("li", null, reason)))) : null,
-    el("div.row", null, el("h2", null, data.title),
-      request.can_preview ? previewAgain(request, "button.end") : null),
-    el("dl.place", { title: data.timeline_detail }, data.place.map(([name, value]) =>
-      el("div", null, el("dt", null, name + COLON), el("dd", null, value)))),
-    request.words_only ? el("p.box.warn", null, request.words_only) : null,
-    el("div.compare", null,
-      el("div.asked", null, el("h3", null, T.you_asked), el("p.quote", null, request.text)),
-      el("div", null, el("h3", null, data.summary),
-        data.nothing ? el("p.sentence", null, data.nothing) : null,
-        data.changes.map(change),
-        data.exit ? el("p.note", null, data.exit) : null)),
-    el("p.soft", null, [data.assumed, data.valid, data.sent].filter(Boolean).join(" ")));
-}
-
-function change(data) {
-  const items = (labels) => el("ul", null, labels.map((label) => el("li", null, label)));
-  return el(data.danger ? "article.change.danger" : "article.change", null,
-    data.danger ? el("span.badge", null, data.danger) : null,
-    el("p.sentence", null, data.sentence),
-    data.notes.map((note) => el("p.note", null, note)),
-    data.objects.length ? el("details", { open: data.objects.length <= 10 },
-      el("summary", null, `${T.on} (${data.objects.length})`), items(data.objects)) : null,
-    el("details", null, el("summary", null, T.details),
-      el("p", null, el("code", null, data.call)),
-      el("p.soft", null, [data.times, data.lines, data.description].filter(Boolean).join(" · ")),
-      data.into ? el("p.soft", null, data.into) : null,
-      data.on.length ? items(data.on) : null));
-}
-
-function said(data) {
-  if (!data.said.length) return null;
-  return el("section.said", null, el("h3", null, T.said), el("p.soft", null, T.said_note),
-    el("pre", null, data.said.join("\n")));
-}
-
-function code(request) {
-  if (!request.code) return null;
-  const block = el("div", { hidden: true }, el("p.soft", null, T.code_note),
-    el("pre", null, request.code));
-  const toggle = button(T.show_code, () => {
-    block.hidden = !block.hidden;
-    toggle.textContent = block.hidden ? T.show_code : T.hide_code;
-    toggle.setAttribute("aria-expanded", String(!block.hidden));
-  });
-  toggle.setAttribute("aria-expanded", "false");
-  return el("section", null, toggle, block);
-}
-
-const commentField = () => el("textarea", { rows: 2, maxLength: T.max_text });
+const preview = (request) => previewCard(request.preview, {
+  text: request.text,
+  again: request.can_preview ? previewAgain(request, "button.end") : null,
+  warning: request.words_only,
+});
 
 function sendForm(request) {
   if (!request.can_send) return null;
@@ -348,13 +243,6 @@ function sendWithout(request) {
 
 // --- Start --------------------------------------------------------------------------
 
-for (const link of document.querySelectorAll("nav a")) {
-  if (link.dataset.lang === document.documentElement.lang) link.setAttribute("aria-current", "true");
-  link.addEventListener("click", (event) => { // keep the request that is open
-    event.preventDefault();
-    location.href = `${link.href}${selected ? `#${selected}` : ""}`;
-  });
-}
 window.addEventListener("hashchange", () => select(Number(location.hash.slice(1)) || null));
 if (!selected) draw();
 refresh();

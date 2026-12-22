@@ -1,4 +1,5 @@
 """What the assistant page can do. The server only translates HTTP to these functions.
+The TD inbox and the library are in td.py.
 
 There is no function that runs a script: the page writes, previews and sends to the TD.
 """
@@ -16,22 +17,13 @@ from .page_text import PAGE
 from .preview import Preview, read_place, run_preview
 from .preview_report import view
 from .preview_text import FAILED
+from .refusal import MAX_TEXT, NO_INDEX, Refusal
 from .store import (
     BUSY, CANCELLED, ERROR, INTERRUPTED, MATCHES, NO_PREVIEW, QUESTION, QUEUED, READY, REFUSED,
     REPLACED, SENT, WITHOUT_SCRIPT, Store, now,
 )
+from .td import Inbox, Library
 from .writer import MAX_ATTEMPTS
-
-MAX_TEXT = 2000  # characters of a request or a comment
-NO_INDEX = {"functions": [], "types": {}, "objects": {}}
-
-
-class Refusal(Exception):
-    """The page cannot do this now. The message is shown to the user."""
-
-    def __init__(self, message, status=409):
-        super().__init__(message)
-        self.status = status
 
 
 class Assistant:
@@ -46,6 +38,7 @@ class Assistant:
         self.resolve_lock = Lock()
         self.index_lock = Lock()
         self.index, self.index_time = None, None
+        self.inbox, self.library = Inbox(self), Library(self)
 
     def close(self):
         self.jobs.close()
@@ -54,7 +47,7 @@ class Assistant:
 
     def create(self, user, values):
         """A new request. With "replaces", it takes the place of one that was not sent."""
-        text = self._text(user, values.get("text"), "bad_text", 1)
+        text = self.clean_text(user, values.get("text"), "bad_text", 1)
         replaces = values.get("replaces")
         if replaces is not None:
             old = self._get(user, replaces)
@@ -88,7 +81,7 @@ class Assistant:
         """Save the request for the TD, with its script, preview and the user's answer."""
         text = PAGE[user.language]
         row = self._get(user, number)
-        comment = self._text(user, values.get("comment", ""), "bad_comment", 0)
+        comment = self.clean_text(user, values.get("comment", ""), "bad_comment", 0)
         if values.get("without_script") is True:
             self._move(user, number, WITHOUT_SCRIPT, SENT, sent=now(), comment=comment)
             return
@@ -106,7 +99,7 @@ class Assistant:
         """The preview is only valid for its project and timeline."""
         text = PAGE[user.language]
         with self.resolve_lock:
-            current = self.place(self.config, self._index() or NO_INDEX)
+            current = self.place(self.config, self.current_index() or NO_INDEX)
         if not current.finished:
             raise Refusal(text["place_unknown"].format(
                 reason=self._resolve_problem(current, user.language)))
@@ -126,13 +119,13 @@ class Assistant:
         if not self.store.move(number, expected, status, **values):
             raise Refusal(PAGE[user.language]["bad_state"])
 
-    def _text(self, user, value, message, shortest):
+    def clean_text(self, user, value, message, shortest, longest=MAX_TEXT):
         value = value.strip() if isinstance(value, str) else None
-        if value is None or not shortest <= len(value) <= MAX_TEXT:
-            raise Refusal(PAGE[user.language][message].format(limit=MAX_TEXT), 400)
+        if value is None or not shortest <= len(value) <= longest:
+            raise Refusal(PAGE[user.language][message].format(limit=longest), 400)
         return value
 
-    def _index(self):
+    def current_index(self):
         """The index is large: it is only read again when its file changes."""
         with self.index_lock:
             try:
@@ -148,7 +141,7 @@ class Assistant:
     def problems(self, user):
         """What must be fixed before the tool can work, in plain words."""
         found = []
-        index = self._index()
+        index = self.current_index()
         state = index_state(self.config, index)
         if state == "missing":
             found.append(PAGE[user.language]["errors"]["index_missing"])
@@ -157,7 +150,7 @@ class Assistant:
         try:
             self.check(self.config)
         except ModelError as error:
-            found.append(self._message(error.key, error.detail, user.language))
+            found.append(self.message(error.key, error.detail, user.language))
         with self.resolve_lock:
             place = self.place(self.config, index or NO_INDEX)
         if not place.finished or place.project_id is None:
@@ -166,9 +159,9 @@ class Assistant:
 
     def _resolve_problem(self, place, language):
         key = place.failed or ("timed_out" if place.timed_out else "no_project")
-        return self._message(key, place.detail, language)
+        return self.message(key, place.detail, language)
 
-    def _message(self, key, detail, language):
+    def message(self, key, detail, language):
         """Errors come from the page, the model or the preview, each with its own text."""
         for texts in (PAGE[language]["errors"], FAILED[language], TEXT[language]):
             if key in texts:
@@ -179,11 +172,16 @@ class Assistant:
         text = PAGE[user.language]
         result = []
         for row in self.store.list(user.id):
-            flag = ""
+            flag, decision = "", None
             if row["status"] == SENT:
+                decision = self.store.decision(row["id"])
+            decided = "" if decision is None else "approved" if decision["approved"] \
+                else "rejected"
+            if row["status"] == SENT and not decided:
                 flag = text["flags"].get(row["matches"] if row["sent_script"] else "none", "")
             result.append({"id": row["id"], "text": row["text"], "status": row["status"],
-                           "label": text["status"][row["status"]], "flag": flag,
+                           "label": text["decided"][decided] if decided
+                           else text["status"][row["status"]], "flag": flag,
                            "time": row["created"][:16], "busy": row["status"] in BUSY})
         return result
 
@@ -209,7 +207,7 @@ class Assistant:
                 attempt=row["attempt"], limit=MAX_ATTEMPTS)
             return result
         if row["error"]:
-            result["error"] = self._message(row["error"], row["error_detail"], user.language)
+            result["error"] = self.message(row["error"], row["error_detail"], user.language)
         if status == REFUSED:
             result["title"] = text["refused_title"]
             result["message"] = text["refused_text"].format(limit=MAX_ATTEMPTS)
@@ -227,10 +225,30 @@ class Assistant:
             result["code"] = self.store.script(row["script_id"])
         if row["preview_id"] and with_script:
             result["preview"] = view(Preview(**self.store.preview(row["preview_id"])),
-                                     self._index() or NO_INDEX, user.language)
+                                     self.current_index() or NO_INDEX, user.language)
         if status == SENT:
             result["error"] = ""
             template = text["sent_script" if row["sent_script"] else "sent_no_script"]
             result["sent"] = {"message": template.format(time=row["sent"][:16]),
-                              "matches": row["matches"], "comment": row["comment"]}
+                              "matches": row["matches"], "comment": row["comment"],
+                              "decision": self.decision(user, number, row)}
+        return result
+
+    def decision(self, user, number, row):
+        """What the TD decided, or None."""
+        decision = self.store.decision(number)
+        if decision is None:
+            return None
+        text = PAGE[user.language]
+        result = {"approved": bool(decision["approved"]), "comment": decision["comment"],
+                  "title": text["decided"]["approved" if decision["approved"] else "rejected"],
+                  "message": text["decided_by"].format(name=decision["td"],
+                                                       time=decision["decided"][:16]),
+                  "edited": "", "item": None}
+        if decision["approved"]:
+            version = self.store.version(decision["version_id"])
+            if version["script_id"] != row["sent_script"]:
+                result["edited"] = text["td_changed" if row["sent_script"] else "td_wrote"]
+            if self.store.item(version["item_id"])["withdrawn"] is None:
+                result["item"] = version["item_id"]
         return result

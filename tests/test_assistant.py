@@ -20,7 +20,7 @@ from unittest import mock
 
 from script_assistant import assistant as assistant_module
 from script_assistant import jobs as jobs_module
-from script_assistant import ollama, preview_sentences, server, store
+from script_assistant import named_values, ollama, preview_sentences, server, store, td
 from script_assistant.api_index import build_index
 from script_assistant.assistant import Assistant, Refusal
 from script_assistant.cancel import Cancelled, Token
@@ -495,7 +495,10 @@ class HttpTest(Case):
         shown = self.ready()
         for action in ("run", "test", "execute", "approve"):
             self.assertEqual(self.ask("POST", f"/api/requests/{shown['id']}/{action}", {})[0], 404)
-        for module in (server, assistant_module, jobs_module):
+        for place in ("inbox", "library"):
+            for action in ("run", "test", "execute"):
+                self.assertEqual(self.ask("POST", f"/api/{place}/1/{action}", {})[0], 404)
+        for module in (server, assistant_module, jobs_module, td, named_values):
             tree = ast.parse(inspect.getsource(module))
             called = {getattr(node.func, "id", getattr(node.func, "attr", ""))
                       for node in ast.walk(tree) if isinstance(node, ast.Call)}
@@ -520,16 +523,18 @@ class IdentityAndTextTest(unittest.TestCase):
         self.assertEqual(shape(PAGE["fr"]), shape(PAGE["en"]))
 
     def test_the_page_uses_known_text(self):
-        script = (server.WEB_DIR / "app.js").read_text(encoding="utf-8")
-        used = set(re.findall(r"\bT\.(\w+)", script)) - {"max_text"}
+        script = "\n".join(path.read_text(encoding="utf-8")
+                           for path in sorted(server.WEB_DIR.glob("*.js")))
+        used = set(re.findall(r"\bT\.(\w+)", script)) - {
+            "max_text", "max_code", "max_name", "max_description"}
         self.assertEqual(used - PAGE["en"].keys(), set())
         self.assertNotRegex(script, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_the_page_script_is_valid(self):
-        result = subprocess.run(["node", "--check", str(server.WEB_DIR / "app.js")],
-                                capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
+        for path in sorted(server.WEB_DIR.glob("*.js")):
+            result = subprocess.run(["node", "--check", str(path)], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":

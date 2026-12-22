@@ -15,7 +15,8 @@ from .cancel import Cancelled, Token
 from .ollama import ModelError, chat
 from .preview import run_preview
 from .store import (
-    CANCELLED, ERROR, NO_PREVIEW, PREVIEWING, QUESTION, QUEUED, READY, REFUSED, WRITING, resting,
+    CANCELLED, DONE, ERROR, FAILED, NO_PREVIEW, PREVIEWING, QUESTION, QUEUED, READY, REFUSED, WRITING,
+    resting,
 )
 from .writer import ACCEPTED, write_script
 
@@ -30,7 +31,7 @@ class Jobs:
         self.ask, self.preview = ask, preview
         self.queue = Queue()
         self.lock = Lock()
-        self.current, self.token = None, None
+        self.current, self.token = None, None  # current: a request, or ("run", number)
         self.closing = False
         self.thread = Thread(target=self._work, daemon=True)
         self.thread.start()
@@ -48,6 +49,21 @@ class Jobs:
             if row:
                 self.store.move(number, [QUEUED], resting(row, CANCELLED), error="cancelled",
                                 error_detail="")
+
+    def add_run(self, number):
+        """A preview for the TD inbox or the library. It must already be QUEUED."""
+        self.queue.put(("run", number))
+
+    def cancel_run(self, number):
+        with self.lock:
+            if self.current == ("run", number):
+                self.token.cancel()
+            else:
+                self.store.move_run(number, [QUEUED], CANCELLED, error="cancelled")
+
+    @property
+    def busy(self):
+        return self.current is not None or not self.queue.empty()
 
     def cancelling(self, number):
         with self.lock:
@@ -67,6 +83,9 @@ class Jobs:
             number = self.queue.get()
             if number is STOP or self.closing:
                 return
+            if isinstance(number, tuple):
+                self._work_run(number)
+                continue
             with self.lock:
                 row = self.store.get(number)
                 stage = PREVIEWING if row["script_id"] else WRITING
@@ -87,6 +106,40 @@ class Jobs:
             finally:
                 with self.lock:
                     self.current, self.token = None, None
+
+    def _work_run(self, key):
+        number = key[1]
+        with self.lock:
+            if not self.store.move_run(number, [QUEUED], PREVIEWING):
+                return  # cancelled while it was waiting
+            self.current, self.token = key, Token()
+
+        def stop(status, error, detail=""):
+            self.store.move_run(number, [PREVIEWING], status, error=error, error_detail=detail)
+
+        try:
+            with self.token.active():
+                index = load_index(self.config)
+                if index_state(self.config, index) == "missing":
+                    stop(FAILED, "index_missing")
+                    return
+                row = self.store.run(number)
+                preview = self.preview(self.config, index, self.store.script(row["script_id"]),
+                                       row["text"])
+                self.token.check()
+            if preview.usable:
+                self.store.move_run(number, [PREVIEWING], DONE,
+                                    preview_id=self.store.add_preview(row["script_id"], preview))
+            else:
+                stop(FAILED, problem(preview), preview.detail)
+        except Cancelled:
+            stop(CANCELLED, "cancelled")
+        except Exception as error:  # the page must not wait forever
+            traceback.print_exc(file=sys.stderr)
+            stop(FAILED, "unexpected", f"{type(error).__name__}: {error}")
+        finally:
+            with self.lock:
+                self.current, self.token = None, None
 
     def _rest(self, number, status, error, detail=""):
         row = self.store.get(number)
@@ -113,7 +166,8 @@ class Jobs:
             token.check()
             self.store.move(number, [WRITING], WRITING, attempt=attempt)
 
-        result = write_script(self.config, index, row["text"], row["clip"], self.ask, progress)
+        result = write_script(self.config, index, row["text"], row["clip"], self.ask, progress,
+                              self.store.examples())
         token.check()
         if result.status == QUESTION:
             self.store.move(number, [WRITING], QUESTION)
@@ -139,7 +193,11 @@ class Jobs:
                             preview_id=self.store.add_preview(script_id, preview))
             return
         # An older preview is not kept: the page would show it as if it were the answer.
-        error = preview.failed or ("checker_changed" if preview.refusals else
-                                   "timed_out" if preview.timed_out else "no_project")
-        self.store.move(row["id"], [PREVIEWING], NO_PREVIEW, preview_id=None, error=error,
-                        error_detail=preview.detail)
+        self.store.move(row["id"], [PREVIEWING], NO_PREVIEW, preview_id=None,
+                        error=problem(preview), error_detail=preview.detail)
+
+
+def problem(preview):
+    """Why a preview is not usable: a key of the interface text."""
+    return preview.failed or ("checker_changed" if preview.refusals else
+                              "timed_out" if preview.timed_out else "no_project")

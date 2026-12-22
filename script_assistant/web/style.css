@@ -123,3 +123,27 @@ body.plain { max-width: 50rem; margin: 2rem auto; padding: 0 1rem; }
   .compare { grid-template-columns: minmax(0, 1fr); }
   .compare .asked { padding: 0 0 1rem; border-right: 0; border-bottom: 1px solid var(--line); }
 }
+
+/* The TD inbox and the library */
+#pages { flex-wrap: wrap; }
+header .user { display: flex; align-items: center; gap: .5rem; }
+select, input[type=search], input:not([type]) { font: inherit; color: inherit;
+  background: var(--back); border: 1px solid var(--line); border-radius: .5rem; }
+select { padding: .25rem .5rem; }
+input[type=search], label.field input { width: 100%; min-width: 0; padding: .5rem .7rem; font-weight: 400; }
+[hidden] { display: none !important; }
+aside, aside .stack, aside ul { grid-template-columns: minmax(0, 1fr); }
+.tight { gap: .4rem; }
+.tabs button, .search button { padding: .35rem .7rem; }
+.tabs [aria-pressed=true] { color: var(--on-accent); background: var(--accent); }
+.search { flex-wrap: nowrap; }
+.check { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
+.clamp { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.big { font-size: 1.1rem; }
+.ok { color: var(--ok); font-weight: 600; }
+.box.good { color: var(--ok); background: var(--card); }
+.box h2, .box p { color: inherit; }
+button.no { color: var(--danger); border-color: var(--danger); }
+textarea.code { font: .85rem/1.5 ui-monospace, Menlo, monospace; white-space: pre; overflow: auto; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1rem; }
+.version + .version { padding-top: 1rem; border-top: 1px solid var(--line); }

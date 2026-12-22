@@ -1,10 +1,15 @@
-# Step 6: what to try by hand
+# What to try by hand
 
-The automated tests pass, but nobody has used the page yet. Tick a box when it works. If it does
-not, write what happened under the line.
+The automated tests pass, but nobody has used these pages yet. Tick a box when it works. If it
+does not, write what happened under the line.
 
-Use the throwaway project `PREVIEW_TEST` only. The page never changes a project, but a test
-project is safer.
+Use the throwaway project `PREVIEW_TEST` only, and check its name in Resolve first. The pages
+never change a project, but a test project is safer.
+
+- [Step 6: assistant page](#step-6-assistant-page)
+- [Step 7: TD inbox and library](#step-7-td-inbox-and-library)
+
+# Step 6: assistant page
 
 ## Before you start
 
@@ -57,3 +62,68 @@ project is safer.
 - [ ] Switch between FR and EN. The same request stays open.
 - [ ] Reload the page. Your requests are still in the list.
 - [ ] Ask someone who does not write code to try one request. Note what they did not understand.
+
+# Step 7: TD inbox and library
+
+## Before you start
+
+- [ ] Stop the page with Ctrl+C if it is running, then start it again.
+- [ ] Your earlier requests are still in the list.
+- [ ] `data/` has a new file, `requests-v1-backup.sqlite3`. `git status` does not list it.
+- [ ] As Assistant, send four requests: one with "Yes", one with "No", one with "Not sure", and one
+      without a script.
+
+## Roles
+
+- [ ] As Assistant, there is no "TD inbox" link. Opening `/inbox` goes back to the requests.
+- [ ] Choose TD at the top right. "TD inbox" appears.
+
+## TD inbox
+
+- [ ] The newest request is first. "No", "Not sure" and "without a script" have a flag.
+- [ ] Each preview shows its project and timeline, in the list and on the page.
+- [ ] "Approve" is blocked, and the page says that you have not opened the code. Click "Show
+      code": that reason goes away.
+- [ ] Send a request with an incomplete preview, for example "Delete the clips of video track 1,
+      then the clips of video track 2". If the preview is incomplete, it has a flag and cannot be
+      approved.
+- [ ] Click "Reject" without a comment. It is refused. Add a comment: it works.
+- [ ] Edit a script and write a function that does not exist. The checker gives the line and the
+      reason, and "Approve" is blocked.
+- [ ] Correct it. A new preview starts by itself. "Show the original code" still shows the
+      assistant's script.
+- [ ] Quit Resolve and edit a script. There is no preview, and "Approve" is blocked.
+- [ ] Write a script for the request without one, then approve it.
+- [ ] Preview a request on another throwaway project than the assistant. Both results are shown,
+      with the two project names.
+- [ ] Start typing a name and a description, then click "Preview again". What you typed is still
+      there.
+
+## Values
+
+- [ ] A script with `VIDEO_TRACK = 2` at the top shows "Video track: 2", and "Piste vidéo : 2" in
+      French.
+- [ ] A script with the track number inside the code shows a warning, but can be approved.
+
+## What the assistant sees
+
+- [ ] As Assistant, the approved and rejected requests show the decision and the comment.
+- [ ] If the TD changed the code, the page says so. The link opens the library.
+
+## Library
+
+- [ ] The script has a name, description, author, approver, date and Resolve version.
+- [ ] Search for the same script with French words, then English words. Try a word that is not in
+      the description.
+- [ ] As Assistant, open the code and preview the script. There is no Edit, Withdraw or Run button.
+- [ ] As TD, edit the script. As Assistant, the old version is still there. Approve the edit: the
+      new version replaces it, and the old one is under "Versions".
+- [ ] Withdraw the script. As Assistant, it is gone. As TD, "Show withdrawn scripts" shows it.
+- [ ] Bring it back: it needs a new preview first.
+- [ ] With a script in the library, ask for something similar. Is the new script better or worse
+      than before? Write it down: the effect was not measured.
+
+## Languages
+
+- [ ] Do one approval in French. The French is natural.
+- [ ] Switch between FR and EN in the inbox and the library. The same item stays open.
