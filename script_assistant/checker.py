@@ -179,7 +179,7 @@ class _Checker:
     def undetermined(self, node, code, why, hint="determine", **values):
         hint = why if why in HINTS else hint
         return self.refuse(node, "undetermined", code=code, why=phrase(WHY, why, **values),
-                           hint=phrase(HINTS, hint, **values))
+                           hint=phrase(HINTS, hint, code=code, **values))
 
     def not_yet_known(self, node, code, why):
         """Like undetermined, but a later pass may still find the answer."""
@@ -1419,7 +1419,9 @@ class _Checker:
         if chooses_output(function, self.types):
             return self.refuse(node, "output_path", name=full_name)
         if node.keywords:
-            return self.refuse(node, "unsupported", code=f"{name}({node.keywords[0].arg}=...)")
+            if name.startswith("Delete"):  # to report both mistakes at once
+                self.forget_deleted(node, state)
+            return self.refuse_named(node, function)
         if len(given) != len(node.args):
             return frozenset({POISON})  # *args, already refused
 
@@ -1434,6 +1436,8 @@ class _Checker:
             self.check_settings(node, full_name, given[0])
         if not (name.startswith(READ_PREFIXES) or name in READ_FUNCTIONS):
             self.check_change(node, full_name, given, state, base)
+        if name.startswith("Delete"):
+            self.forget_deleted(node, state)
 
         result = self.parse_type(signature["returns"], node) if signature["returns"] else (
             frozenset({DATA}))
@@ -1444,6 +1448,34 @@ class _Checker:
                 atom[0] in CONTAINERS and not self.is_plain(frozenset({atom})) for atom in result):
             result |= {NONE}
         return result
+
+    def forget_deleted(self, node, state):
+        """A variable given to a deletion, alone or in a list, holds nothing usable after it.
+
+        The preview stops there too. A list that is itself in a variable is not followed.
+        """
+        for arg in node.args:
+            for item in arg.elts if isinstance(arg, (ast.List, ast.Tuple)) else [arg]:
+                if isinstance(item, ast.Name) and any(
+                        atom[0] == "obj" for atom in state.env.get(item.id, EMPTY)):
+                    state.env[item.id] = frozenset({("unknown", "deleted")})
+
+    def refuse_named(self, node, function):
+        """Resolve ignores a named argument without saying so. Show the same call without names."""
+        names = [keyword.arg for keyword in node.keywords if keyword.arg]
+        if len(names) != len(node.keywords) or any(
+                isinstance(arg, ast.Starred) for arg in node.args):
+            return frozenset({POISON})  # **values or *values, already refused
+        forms = [s for s in function["signatures"] if s["status"] == "current"]
+        exact = next(filter(None, (_by_position(node, form) for form in forms)), None)
+        if exact:
+            hint = phrase(HINTS, "exact_call", call=exact)
+        else:
+            hint = phrase(HINTS, "in_order", call=" / ".join(
+                f"{function['name']}({', '.join(arg['name'] for arg in form['args'])})"
+                for form in forms))
+        return self.refuse(node, "named_argument", name=function["name"],
+                           names=", ".join(f"{name}=" for name in names), hint=hint)
 
     def unclear_setting(self, node, code, why):
         return self.refuse(node, "setting_unclear", code=code, why=phrase(WHY, why),
@@ -1619,6 +1651,27 @@ BUILTINS = {name[5:] for name in dir(_Checker) if name.startswith("call_")} - {
 # --- Helpers -------------------------------------------------------------------------
 
 _NOT_FIXED = object()
+
+
+def _by_position(node, form):
+    """The same call with every value in its place and no name, or None if it is not possible."""
+    order = [arg["name"] for arg in form["args"]]
+    named = {keyword.arg: keyword.value for keyword in node.keywords}
+    if len(named) != len(node.keywords) or not set(named) <= set(order[len(node.args):]):
+        return None
+    values = list(node.args)
+    last = max(order.index(name) for name in named)
+    for arg in form["args"][len(values):last + 1]:
+        if arg["name"] in named:
+            values.append(named[arg["name"]])
+            continue
+        try:  # an optional value was skipped: its default takes the place
+            values.append(ast.Constant(ast.literal_eval(arg["default"])))
+        except (KeyError, ValueError, SyntaxError):
+            return None
+    if len(values) < form["min_args"]:
+        return None
+    return " ".join(ast.unparse(ast.Call(node.func, values, [])).split())
 
 
 def _code(node):

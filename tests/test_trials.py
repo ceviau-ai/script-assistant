@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import time
@@ -13,9 +14,11 @@ from unittest import mock
 
 from script_assistant import assistant as assistant_module
 from script_assistant import jobs as jobs_module
+from script_assistant import trials as trials_module
 from script_assistant.assistant import Assistant
 from script_assistant.identity import ROLE_COOKIE
 from script_assistant.jobs import Jobs
+from script_assistant.memory import make_room
 from script_assistant.store import DATABASE_NAME, LIBRARY_SCHEMA, SCHEMA, Store
 from script_assistant.station import delete_copy, finish_run, run_preview, test_run
 from script_assistant.testrun import copy_name
@@ -28,6 +31,11 @@ from tests.test_testrun import COLORS, INDEX, MARKER, QUICK, START
 
 TEXT = "Color the timeline clips orange"
 GO = {"reminded": True}
+
+
+def one_change_done(test):
+    """Not "0 change(s) of 3": a cancel would then come before the first change."""
+    return re.search(r"\b[1-9] change\(s\) of 3", test["progress"])
 
 
 class Case(test_assistant.Case):
@@ -153,7 +161,7 @@ class PageTest(Case):
         self.fault(slow="SetClipColor")
         shown = self.ready(COLORS, TEXT)
         self.start(shown)
-        seen = self.settle(shown["id"], lambda test: "change(s) of 3" in test["progress"])
+        seen = self.settle(shown["id"], one_change_done)
         self.assertTrue(seen["can_cancel"])
         self.refuses(self.start, shown)  # one test at a time
         self.refuses(self.app.send, USER, shown["id"],
@@ -169,7 +177,7 @@ class PageTest(Case):
         self.fault(slow="SetClipColor")
         shown = self.ready(COLORS, TEXT)
         self.start(shown)
-        self.settle(shown["id"], lambda test: "change(s) of 3" in test["progress"])
+        self.settle(shown["id"], one_change_done)
         self.app.close()
         self.assertEqual(self.studio.load()["current"], "t1")
 
@@ -178,7 +186,7 @@ class PageTest(Case):
         self.fault(slow="SetClipColor")
         shown = self.ready(COLORS, TEXT)
         self.start(shown)
-        self.settle(shown["id"], lambda test: "change(s) of 3" in test["progress"])
+        self.settle(shown["id"], one_change_done)
         with closing(sqlite3.connect(self.app.store.path)) as database:
             row = database.execute("SELECT data, before, copy_name FROM test_runs").fetchone()
         self.app.close()
@@ -235,6 +243,82 @@ class PageTest(Case):
         self.assertEqual([(entry["by"], entry["result"]["tone"]) for entry in tests],
                          [("Other", "good")])
         self.refuses(self.app.library.test, OTHER, item, {**GO, "script": 99})
+
+
+class MemoryTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.settle_time = 0  # seconds
+        patch = mock.patch.object(jobs_module, "make_room",
+                                  lambda config: make_room(config, self.settle_time))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_model_is_unloaded_before_each_test_only(self):
+        seen = []
+
+        def unload(config):
+            seen.append(self.studio.load()["log"])
+        with mock.patch("script_assistant.memory.unload", unload):
+            shown, test = self.tested()
+            self.assertEqual(seen, [[]])  # before anything happens in Resolve
+            self.app.trials.delete(USER, test["id"], {"confirm": True})
+            self.settle(shown["id"])
+            self.assertEqual(len(seen), 1)
+            self.start(shown)
+            self.settle(shown["id"])
+            self.assertEqual(len(seen), 2)
+
+    def test_low_memory_then_stop(self):
+        self.free = 9
+        shown, test = self.tested()
+        self.assertIn("9 %", test["low_memory"]["title"])
+        self.assertEqual((test["error"], test["result"], test["copy"]), ("", None, None))
+        self.refuses(self.app.trials.cancel, OTHER, test["id"], {}, status=404)
+        self.app.trials.cancel(USER, test["id"], {})
+        test = self.settle(shown["id"])
+        self.assertIsNone(test["low_memory"])
+        self.assertEqual(test["error"], "You cancelled.")
+        self.assertEqual(self.studio.load()["log"], [])  # Resolve was never touched
+
+    def test_low_memory_then_continue(self):
+        self.free = 9
+        shown, first = self.tested()
+        self.app.test(USER, shown["id"], {**GO, "low_memory": True, "preview": shown["preview_id"]})
+        test = self.settle(shown["id"], lambda test: test["id"] != first["id"] and not test["busy"])
+        self.assertEqual(test["result"]["tone"], "good")
+
+    def test_memory_that_is_not_known_stops_nothing(self):
+        self.free = None
+        self.assertEqual(self.tested()[1]["result"]["tone"], "good")
+
+    def test_cancel_while_the_memory_is_freed(self):
+        self.free, self.settle_time = 9, 30
+        shown = self.ready(COLORS, TEXT)
+        self.start(shown)
+        seen = self.settle(shown["id"], lambda test: "Freeing memory" in test["progress"])
+        self.assertTrue(seen["can_cancel"])
+        self.app.trials.cancel(USER, seen["id"], {})
+        self.assertEqual(self.settle(shown["id"])["error"], "You cancelled.")
+        self.assertEqual(self.studio.load()["log"], [])
+
+    def test_a_slow_copy_has_a_calm_message(self):
+        def row(phase, seconds):
+            times = {"copying": time.time() - seconds}
+            return {"phase": phase, "data": json.dumps({"times": times})}
+        slow = self.app.trials._slow_copy
+        self.assertEqual([slow(row("copying", 14)), slow(row("copying", 16)),
+                          slow(row("running", 16)), slow({"phase": "copying", "data": ""})],
+                         [False, True, False, False])
+        self.fault(slow="DuplicateTimeline")
+        shown = self.ready(COLORS, TEXT)
+        with mock.patch.object(trials_module, "SLOW_COPY", 0):
+            self.start(shown)
+            seen = self.settle(shown["id"], lambda test: test["note"])
+            self.assertIn("Resolve is still working", seen["note"])
+            self.settle(shown["id"])
+        times = json.loads(self.app.store.test(seen["id"])["data"])["times"]
+        self.assertGreater(times["copied"], times["copying"])
 
 
 class HttpTest(Case):

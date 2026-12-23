@@ -29,6 +29,12 @@ RULES = {
         "en": ("{name} is given {given} argument(s), but expects {expected}.",
                "Use this form: {signature}"),
     },
+    "named_argument": {
+        "fr": ("{name} reçoit une valeur par son nom ({names}). Resolve ignore ces valeurs, sans "
+               "le dire.", "{hint}"),
+        "en": ("{name} is given a value by name ({names}). Resolve ignores such values, without "
+               "saying so.", "{hint}"),
+    },
     "argument_object": {
         "fr": ("L'argument {position} de {name} est un {given}, mais la fonction attend : {expected}.",
                "Passer un objet du bon type. Un clip dans un bin est un MediaPoolItem ; "
@@ -167,6 +173,10 @@ WHY = {
         "fr": "sa valeur vient d'une opération que le checker ne suit pas",
         "en": "its value comes from an operation the checker does not follow",
     },
+    "deleted": {
+        "fr": "le script l'a déjà supprimé",
+        "en": "the script has already deleted it",
+    },
     "unclear_setting": {
         "fr": "la documentation ne dit pas si ce réglage peut contenir un dossier",
         "en": "the documentation does not say if this setting can contain a folder",
@@ -194,6 +204,14 @@ WHY = {
 }
 
 HINTS = {
+    "exact_call": {
+        "fr": "Écrire exactement : {call}",
+        "en": "Write exactly: {call}",
+    },
+    "in_order": {
+        "fr": "Donner les valeurs dans cet ordre, sans leur nom : {call}",
+        "en": "Give the values in this order, without their names: {call}",
+    },
     "determine": {
         "fr": "Donner à la variable un seul type d'objet, venant directement d'une fonction de Resolve.",
         "en": "Give the variable a single type of object, coming directly from a Resolve function.",
@@ -210,6 +228,12 @@ HINTS = {
     "empty": {
         "fr": "Vérifier que la variable reçoit bien un objet avant cette ligne.",
         "en": "Make sure that the variable is given an object before this line.",
+    },
+    "deleted": {
+        "fr": "Lire ce qu'il faut avant la suppression, par exemple name = {code}.GetName(), puis "
+              "utiliser name après.",
+        "en": "Read what you need before the deletion, for example name = {code}.GetName(), then "
+              "use name after it.",
     },
     "unclear_setting": {
         "fr": "Retirer ce réglage. Le changer à la main dans Resolve.",

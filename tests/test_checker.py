@@ -5,6 +5,7 @@ The API below is a small hand-written sample, not Blackmagic's documentation. If
 machine has an API index, the same scripts are also checked against it.
 """
 
+import ast
 import contextlib
 import io
 import re
@@ -15,7 +16,7 @@ from unittest import mock
 
 from script_assistant import __main__ as command_line
 from script_assistant.api_index import build_index, load_index
-from script_assistant.checker import check_script, chooses_output
+from script_assistant.checker import _by_position, check_script, chooses_output
 from script_assistant.checker_rules import (
     CHOOSES_OUTPUT, FOLDER_ARGUMENT, LOADS_SETTINGS, PATH_SETTINGS, READS_PATH, RENDERS,
     REPLACEMENTS, SAFE_SETTINGS, SETS_SETTINGS, UNCLEAR_SETTINGS, USES_NETWORK, WRITES_MEDIA,
@@ -216,7 +217,10 @@ TRICKS = {
         "def f():\n    def g():\n        timeline.SetName('x')\n    g()\nf()", "unsupported"),
     "function that calls itself": ("def f():\n    f()\nf()", "unsupported"),
     "Python function not on the list": ("input()", "unsupported"),
-    "argument by name": ("timeline.GetTrackCount(trackType='video')", "unsupported"),
+    "argument by name": ("timeline.GetTrackCount(trackType='video')", "named_argument"),
+    "argument by an unknown name": ("timeline.GetTrackCount(kind='video')", "named_argument"),
+    "arguments by unpacked names": ("timeline.GetTrackCount(**{'trackType': 'video'})",
+                                    "unsupported"),
     "unpacked arguments": ("timeline.GetTrackCount(*['video'])", "unsupported"),
     "list of unknown content, old or new form": (
         "x = project.GetSettings()['x']\nif not DRY_RUN:\n"
@@ -287,6 +291,39 @@ class ScriptsTest(unittest.TestCase):
                 refusals = check_script(START + code, self.index)
                 self.assertIn(rule, {refusal.rule for refusal in refusals})
 
+    def test_named_arguments(self):
+        """Resolve ignores them, so the message gives the exact call to write instead."""
+        for code, fix in {
+            'timeline.GetTrackCount(trackType="video")':
+                "Write exactly: timeline.GetTrackCount('video')",
+            'timeline.AddMarker(1, "Red", name="A", duration=1, note="")':
+                "Write exactly: timeline.AddMarker(1, 'Red', 'A', '', 1)",
+            'timeline.GetTrackCount(kind="video")':
+                "Give the values in this order, without their names: GetTrackCount(trackType)",
+            'timeline.AddMarker(1, "Red", note="")':
+                "Give the values in this order, without their names: "
+                "AddMarker(frameId, color, name, note, duration, customData)",
+            'timeline.AddMarker(1, "Red", "A", "", 1, color="Blue")':
+                "Give the values in this order, without their names: "
+                "AddMarker(frameId, color, name, note, duration, customData)",
+        }.items():
+            with self.subTest(code):
+                refusal, = [r for r in check_script(START + code, self.index)
+                            if r.rule == "named_argument"]
+                self.assertEqual(refusal.fix["en"], fix)
+
+    def test_a_deleted_object(self):
+        """Nothing says what Resolve answers about it, so the preview would stop there."""
+        start = START + "pool = project.GetMediaPool()\nclips = pool.GetCurrentFolder()\n" \
+            "clips = clips.GetClipList() if clips else []\nname = ''\n"
+        delete = "for one in clips:\n    name = one.GetName()\n    if not DRY_RUN:\n" \
+            "        if pool.DeleteClips([one]):\n            print({})\n"
+        self.assertEqual(found(check_script(start + delete.format("name"), self.index)), [])
+        refusal, = check_script(start + delete.format("one.GetName()"), self.index)
+        self.assertEqual(refusal.rule, "undetermined")
+        self.assertIn("one is: the script has already deleted it", refusal.reason["en"])
+        self.assertIn("name = one.GetName()", refusal.fix["en"])
+
     def test_complete_messages(self):
         for path in BAD:
             for refusal in check_script(path.read_bytes(), self.index):
@@ -301,6 +338,33 @@ class ScriptsTest(unittest.TestCase):
 @unittest.skipIf(local_index() is None, "no API index on this machine")
 class RealIndexTest(ScriptsTest):
     index = local_index()
+
+    def test_every_optional_argument(self):
+        """For each function: its last optional argument by name gives a call that is accepted."""
+        tried = 0
+        for function in self.index["functions"]:
+            for form in function["signatures"]:
+                optional = [arg for arg in form["args"] if not arg["required"]]
+                if form["status"] != "current" or not optional:
+                    continue
+                needed = [f"v{n}" for n in range(form["min_args"])]
+                source = f"x.{function['name']}({', '.join([*needed, optional[-1]['name'] + '=w'])})"
+                exact = _by_position(ast.parse(source).body[0].value, form)
+                with self.subTest(source):
+                    self.assertIsNotNone(exact)
+                    call = ast.parse(exact).body[0].value
+                    self.assertEqual((len(call.args), call.keywords), (len(form["args"]), []))
+                    self.assertEqual([ast.unparse(arg) for arg in call.args][:len(needed)], needed)
+                    self.assertEqual(ast.unparse(call.args[-1]), "w")
+                tried += 1
+        self.assertGreater(tried, 50)
+
+    def test_an_index_without_default_values(self):
+        """Built before they were kept: the order is shown when a value was skipped."""
+        form = {"min_args": 1, "args": [{"name": name} for name in ("a", "b", "c")]}
+        call = ast.parse("x.F(1, c=2)").body[0].value
+        self.assertIsNone(_by_position(call, form))
+        self.assertEqual(_by_position(ast.parse("x.F(1, b=2)").body[0].value, form), "x.F(1, 2)")
 
     def test_names_in_the_rules_exist(self):
         functions = {(f["object"], f["name"]): f["status"] for f in self.index["functions"]}

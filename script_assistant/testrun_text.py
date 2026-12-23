@@ -4,6 +4,7 @@ TEXT = {
     "fr": {
         "title": "Test sur une copie de la timeline",
         "phase": {
+            "freeing": "Libération de la mémoire pour Resolve",
             "previewing": "Nouvelle preview, sans rien changer",
             "reading": "Lecture du projet, avant le test",
             "copying": "Copie de la timeline",
@@ -11,6 +12,13 @@ TEXT = {
             "returning": "Retour à la timeline d'origine",
             "comparing": "Comparaison avec l'état d'avant",
         },
+        "slow_copy": "Resolve travaille encore. La copie prend plus de temps que d'habitude. Ne "
+                     "touchez pas à Resolve : le test continue tout seul.",
+        "low_memory": "Il reste peu de mémoire libre sur cet ordinateur : {free} %",
+        "low_memory_text": "L'outil a déjà demandé à Ollama de décharger son modèle. Resolve peut "
+                           "quand même être très lent pendant le test. Vous pouvez fermer d'autres "
+                           "programmes, puis continuer, ou arrêter ici. Rien n'a été changé dans "
+                           "Resolve.",
         "step": "{done} sur {total}",
         "step_changes": "{done} changement(s) sur {total}",
         # How it ended
@@ -161,6 +169,7 @@ TEXT = {
     "en": {
         "title": "Test on a copy of the timeline",
         "phase": {
+            "freeing": "Freeing memory for Resolve",
             "previewing": "New preview, without changing anything",
             "reading": "Reading the project, before the test",
             "copying": "Copying the timeline",
@@ -168,6 +177,12 @@ TEXT = {
             "returning": "Going back to the original timeline",
             "comparing": "Comparing with the state before",
         },
+        "slow_copy": "Resolve is still working. The copy takes longer than usual. Do not touch "
+                     "Resolve: the test continues by itself.",
+        "low_memory": "Not much memory is free on this computer: {free} %",
+        "low_memory_text": "The tool already asked Ollama to unload its model. Resolve can still be "
+                           "very slow during the test. You can close other programs, then continue, "
+                           "or stop here. Nothing was changed in Resolve.",
         "step": "{done} of {total}",
         "step_changes": "{done} change(s) of {total}",
         "ok": "Test finished: everything matches the preview",
@@ -413,6 +428,8 @@ PAGE_TEXT = {
                             "jamais lui-même. Si Live Save est activé, Resolve enregistre tout seul.",
         "test_remind_copy": "La copie reste dans le projet jusqu'à ce que vous la supprimiez.",
         "test_remind_hands": "Ne touchez pas à Resolve pendant le test.",
+        "test_low_go": "Continuer quand même",
+        "test_low_stop": "Arrêter ici",
         "test_go": "Commencer le test",
         "test_not_now": "Pas maintenant",
         "test_cancelling": "Annulation : retour à la timeline d'origine…",
@@ -437,6 +454,8 @@ PAGE_TEXT = {
                             "If Live Save is on, Resolve saves by itself.",
         "test_remind_copy": "The copy stays in the project until you delete it.",
         "test_remind_hands": "Do not touch Resolve during the test.",
+        "test_low_go": "Continue anyway",
+        "test_low_stop": "Stop here",
         "test_go": "Start the test",
         "test_not_now": "Not now",
         "test_cancelling": "Cancelling: going back to the original timeline…",

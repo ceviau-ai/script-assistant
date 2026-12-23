@@ -2,18 +2,20 @@
 
 import json
 import socket
+import time
 from contextlib import suppress
 from dataclasses import dataclass
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from urllib.parse import urlsplit
 
-from .cancel import stoppable
+from .cancel import check, stoppable
 
 CONTEXT = 8192  # tokens for the prompt and the answer; fits an 8 GB Mac
 MAX_ANSWER = 2000  # tokens; stops a model that repeats itself without end
 TEMPERATURE = 0.2
 TIMEOUT = 600  # seconds, for a slow machine that must first load the model
 SEARCH_TIMEOUT = 60  # seconds, before falling back to the word search
+UNLOAD_TIMEOUT = 10  # seconds for a model to leave the memory
 STATUS_TIMEOUT = 3  # seconds, to know if Ollama is running
 
 
@@ -79,6 +81,34 @@ def installed_models(config):
         return [model["name"] for model in answer["models"]]
     except (KeyError, TypeError):
         raise ModelError("model_failed", "unexpected answer") from None
+
+
+def loaded_models(config):
+    """The names of the models that are in memory now. Raises ModelError."""
+    answer = _send(config, "GET", "/api/ps", None, STATUS_TIMEOUT)
+    try:
+        return [model["name"] for model in answer["models"]]
+    except (KeyError, TypeError):
+        raise ModelError("model_failed", "unexpected answer") from None
+
+
+def unload(config, wait=UNLOAD_TIMEOUT):
+    """Free the memory of the models of this tool, whatever keep-alive is set in Ollama.
+
+    The next request loads them again. Models that another program uses are left alone.
+    Raises ModelError.
+    """
+    ours = {name if ":" in name else f"{name}:latest"
+            for name in (config.ollama_model, config.ollama_search_model) if name}
+    loaded = ours & set(loaded_models(config))
+    for name in sorted(loaded):  # without a prompt, 0 means: now
+        _post(config, "/api/generate", name, {"keep_alive": 0, "stream": False}, wait)
+    end = time.monotonic() + wait
+    while loaded and ours & set(loaded_models(config)):
+        if time.monotonic() > end:
+            raise ModelError("model_slow", f"{wait} s")
+        check()
+        time.sleep(0.2)
 
 
 def check_model(config):

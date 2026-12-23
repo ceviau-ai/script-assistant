@@ -32,7 +32,7 @@ function testsCard(tests, script, start, redraw) {
       }, "button.end") : null),
     el("p.soft", null, T.test_note),
     start && !busy && reminder === script ? remind(start, redraw) : null,
-    last ? testBox(last, redraw) : null,
+    last ? testBox(last, redraw, !busy && start) : null,
     older.length ? el("details", null, el("summary", null, `${T.test_older} (${older.length})`),
       el("div.stack", null, older.map((test) => testBox(test, redraw)))) : null);
 }
@@ -48,24 +48,36 @@ function remind(start, redraw) {
     el("div.row", null, go, button(T.test_not_now, () => { reminder = null; redraw(); })));
 }
 
-function testBox(test, redraw) {
+/** start: only for the newest test, if this script can be tested now. */
+function testBox(test, redraw, start) {
   if (test.busy) {
     const cancel = button(test.cancelling ? T.test_cancelling : T.cancel,
       () => testAction(test, "cancel", {}, cancel), "button.end");
     cancel.disabled = test.cancelling;
-    return el("div.row", { role: "status" },
+    return el("div.stack.tight", { role: "status" }, el("div.row", null,
       el("p.working", null, `${test.progress} · ${test.seconds} ${T.seconds}`),
-      test.can_cancel ? cancel : null);
+      test.can_cancel ? cancel : null),
+    test.note ? el("p.box.info", null, test.note) : null);
   }
   const recover = test.recover && button(T.test_recover,
     () => testAction(test, "recover", {}, recover), "button.main");
   return el("div.stack", null,
     el("p.soft", null, `${test.by} · ${test.time}`),
     test.error ? el("p.box.warn", null, test.error) : null,
+    test.low_memory ? lowMemory(test, start) : null,
     test.recover ? el("div.box.danger.stack.tight", null, el("strong", null, test.recover.title),
       el("p", null, test.recover.text), el("div.row", null, recover)) : null,
     test.result && !test.recover ? testResult(test.result) : null,
     test.copy ? copyBox(test, redraw) : null);
+}
+
+/** The test did not start: continue anyway, as a new test, or stop. */
+function lowMemory(test, start) {
+  const go = start && button(T.test_low_go,
+    () => start({ reminded: true, low_memory: true }, go), "button.main");
+  const stop = button(T.test_low_stop, () => testAction(test, "cancel", {}, stop));
+  return el("div.box.warn.stack.tight", null, el("strong", null, test.low_memory.title),
+    el("p", null, test.low_memory.text), start ? el("div.row", null, go, stop) : null);
 }
 
 /** Facts that were confirmed or not. */

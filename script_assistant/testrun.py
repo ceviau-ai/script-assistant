@@ -55,6 +55,7 @@ class TestRun:
     timeline: str = None
     timeline_id: str = None
     place: dict = field(default_factory=dict)
+    times: dict = field(default_factory=dict)  # when each phase started, and "copied"
     copy_name: str = ""
     copy_id: str = None
     duplicating: bool = False  # the order to duplicate was sent: there may be a copy
@@ -303,12 +304,14 @@ def add_event(run, event, progress):
     kind = event["kind"]
     if kind == "phase":
         run.phase = event["phase"]
+        run.times.setdefault(run.phase, time.time())
     elif kind == "before":
         run.before = event["snapshot"]
     elif kind == "duplicating":
         run.duplicating = True
     elif kind == "copy":
         run.copy_id = event["id"]
+        run.times["copied"] = time.time()
     elif kind in ("copy_before", "copy_closed", "copy_open"):
         setattr(run, kind, event["snapshot"])
     elif kind == "change":

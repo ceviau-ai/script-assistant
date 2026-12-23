@@ -9,6 +9,7 @@ it changes the copy and nothing else: see evaluation/live_test_run.py.
 import ast
 from dataclasses import dataclass
 
+from .checker_rules import RESOLVE_MODULE
 from .preview_rules import CHANGES, READ_ONLY
 
 THROWAWAY = "PREVIEW_TEST"  # the only project where a function that is not proven can be tried
@@ -118,6 +119,20 @@ def ripple(owner, name, args):
         and args[1] != {"value": False}
 
 
+def _connections(tree):
+    """The "scriptapp" of each DaVinciResolveScript.scriptapp("Resolve"), in exactly this form.
+
+    It changes nothing, and the process gives the script a stand-in: see make_globals().
+    """
+    names = {alias.asname or alias.name for node in ast.walk(tree) if isinstance(node, ast.Import)
+             for alias in node.names if alias.name == RESOLVE_MODULE}
+    return {node.func for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "scriptapp" and isinstance(node.func.value, ast.Name)
+            and node.func.value.id in names and not node.keywords and len(node.args) == 1
+            and isinstance(node.args[0], ast.Constant) and node.args[0].value == "Resolve"}
+
+
 def refused_in_code(source, index, throwaway=False):
     """[{"line", "name", "why"}] of the functions that no object may use in a test run.
 
@@ -126,13 +141,16 @@ def refused_in_code(source, index, throwaway=False):
     """
     known = {function["name"] for function in index["functions"]} | CHANGES
     reads = frozenset().union(*READ_ONLY.values())
+    tree = ast.parse(source)
+    connections = _connections(tree)
     found = {}
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and not throwaway \
                 and node.func.attr == "DeleteClips" and len(node.args) > 1 \
                 and isinstance(node.args[1], ast.Constant) and node.args[1].value:
             found["ripple"] = {"line": node.lineno, "name": "DeleteClips", "why": "ripple"}
-        if not isinstance(node, ast.Attribute) or node.attr not in known or node.attr in reads:
+        if not isinstance(node, ast.Attribute) or node.attr not in known or node.attr in reads \
+                or node in connections:
             continue
         owners = [owner for owner, name in CANDIDATES if name == node.attr]
         if any(allowed(owner, node.attr, throwaway) for owner in owners):

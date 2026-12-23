@@ -67,6 +67,10 @@ class Case(unittest.TestCase):
                 patch = mock.patch.object(module, name, return_value=value)
                 patch.start()
                 self.addCleanup(patch.stop)
+        self.free = 50  # percent of free memory, instead of the real one
+        patch = mock.patch("script_assistant.memory.free_percent", lambda: self.free)
+        patch.start()
+        self.addCleanup(patch.stop)
         (self.config.data_dir / "api_index.json").write_text("{}", encoding="utf-8")
         self.answers = []
         self.where = Preview("", "", project="DEMO", project_id="p1", timeline="Assembly",

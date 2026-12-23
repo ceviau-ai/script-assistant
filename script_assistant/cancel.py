@@ -65,6 +65,13 @@ def stoppable(stop):
             yield
 
 
+def check():
+    """Raise Cancelled if the work of this thread was cancelled."""
+    token = _current.get()
+    if token is not None:
+        token.check()
+
+
 @contextmanager
 def shielded():
     """Work that must finish even after a cancel: going back to the original timeline."""

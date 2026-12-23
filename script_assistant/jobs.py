@@ -14,6 +14,7 @@ from threading import Lock, Thread
 
 from .api_index import index_state, load_index
 from .cancel import Cancelled, Token
+from .memory import make_room
 from .ollama import ModelError, chat
 from .station import TestRun, delete_copy, finish_run, run_preview, test_run
 from .store import (
@@ -171,7 +172,7 @@ class Jobs:
         with self.lock:
             row = self.store.test(number)
             if not self.store.move_test(number, [QUEUED], RUNNING, error="", error_detail="",
-                                        phase="", done=0, total=0):
+                                        phase="", done=0, total=0, question=""):
                 return  # cancelled while it was waiting
             self.current, self.token = key, Token()
         run = load_test(row)
@@ -183,6 +184,8 @@ class Jobs:
             elif row["action"] == DELETE:
                 self._delete_copy(row, run, index)
             else:
+                if row["action"] == RUN and not self._room(row):
+                    return
                 saver = Saver(self.store, number)
                 if row["action"] == FINISH:
                     self.finish(self.config, index, run, saver)
@@ -204,6 +207,22 @@ class Jobs:
         finally:
             with self.lock:
                 self.current, self.token = None, None
+
+    def _room(self, row):
+        """Unload the model. Return False if the test must not start now: nothing was changed."""
+        number = row["id"]
+        self.store.move_test(number, [RUNNING], RUNNING, phase="freeing")
+        try:
+            with self.token.active():
+                low = make_room(self.config)
+                self.token.check()
+        except Cancelled:
+            self.store.move_test(number, [RUNNING], FAILED, error="cancelled")
+            return False
+        if low is None or (row["question"] and json.loads(row["question"]).get("low_memory")):
+            return True
+        self.store.move_test(number, [RUNNING], FAILED, error="low_memory", error_detail=str(low))
+        return False
 
     def _delete_copy(self, row, run, index):
         """The person has confirmed. If the copy was edited since the test, ask again."""

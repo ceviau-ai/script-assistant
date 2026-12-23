@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 import tempfile
 import threading
 import unittest
@@ -14,6 +15,8 @@ from script_assistant import testrun_child, testrun_text
 from script_assistant.api_index import build_index
 from script_assistant.cancel import Token
 from script_assistant.preview import Preview
+from script_assistant.preview_child import compile_script, make_globals
+from script_assistant.preview_gate import Thing
 from script_assistant.preview_report import make_report
 from script_assistant.preview_report import view as preview_view
 from script_assistant.preview_rules import CHANGES, READ_ONLY
@@ -652,6 +655,36 @@ class DeleteTest(Case):
         self.assertEqual(self.delete(run)["code"], "not_deleted")
         self.change(project_id="p2")
         self.assertEqual(self.delete(run)["code"], "other_project")
+
+
+class ConnectionTest(unittest.TestCase):
+    """scriptapp("Resolve"), which starts every script that the model writes."""
+
+    def refused(self, code):
+        source = "import DaVinciResolveScript as dvr\n" + code
+        return [entry["name"] for entry in refused_in_code(source, INDEX)]
+
+    def test_only_the_exact_call(self):
+        self.assertEqual(self.refused('resolve = dvr.scriptapp("Resolve")'), [])
+        for code in ('dvr.scriptapp("Fusion")', 'dvr.scriptapp(app="Resolve")', "dvr.scriptapp()",
+                     'dvr.scriptapp("Resolve", 1)', 'name = "Resolve"\ndvr.scriptapp(name)',
+                     'connect = dvr.scriptapp\nconnect("Resolve")', 'timeline.scriptapp("Resolve")',
+                     'dvr.scriptapp("Resolve")\ndvr.scriptapp("Other")'):
+            with self.subTest(code):
+                self.assertEqual(self.refused(code), ["scriptapp"])
+
+    def test_it_gives_the_stand_in(self):
+        """The same one as the preview, for each way to import. Never Resolve's own function."""
+        gate = testrun_child.RunGate(INDEX, None, None, "run")
+        stand_in = Thing(gate, "Resolve", object())
+        for code in ("import DaVinciResolveScript as dvr\nfound = dvr.scriptapp('Resolve')",
+                     "from DaVinciResolveScript import scriptapp\nfound = scriptapp('Resolve')"):
+            names = make_globals(stand_in, None)
+            exec(compile_script("DRY_RUN = True\n" + code), names)
+            self.assertIs(names["found"], stand_in)
+        with self.assertRaises(ValueError):
+            names["scriptapp"]("Fusion")
+        self.assertNotIn("DaVinciResolveScript", sys.modules)
 
 
 class RulesTest(unittest.TestCase):

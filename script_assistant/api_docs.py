@@ -1,7 +1,8 @@
 """Read Resolve's two documentation files: the .pyi definitions and the README.
 
 Both parsers return functions as {(object, name): [signature, ...]}. A signature is:
-    args         [{"name", "type", "required"}]
+    args         [{"name", "type", "required", "default"}]; "default" is the text of the value,
+                 only for an optional argument
     min_args     fewest arguments accepted
     max_args     most arguments accepted, or None for no limit
     returns      return type, as written in the source ("" if not stated)
@@ -89,13 +90,14 @@ def _add_pyi_function(functions, owner, node):
     positional = spec.posonlyargs + spec.args
     optional_from = len(positional) - len(spec.defaults)
     args = [
-        _pyi_arg(arg, required=index < optional_from) for index, arg in enumerate(positional)
+        _pyi_arg(arg, None if index < optional_from else spec.defaults[index - optional_from])
+        for index, arg in enumerate(positional)
     ]
     is_static = any(ast.unparse(item) == "staticmethod" for item in node.decorator_list)
     if owner != MODULE and args and not is_static:
         args = args[1:]  # self
     args += [
-        _pyi_arg(arg, required=default is None)
+        _pyi_arg(arg, default)
         for arg, default in zip(spec.kwonlyargs, spec.kw_defaults)
     ]
     returns = ast.unparse(node.returns) if node.returns else ""
@@ -116,11 +118,12 @@ def _add_pyi_function(functions, owner, node):
     })
 
 
-def _pyi_arg(arg, required):
+def _pyi_arg(arg, default):
     return {
         "name": arg.arg,
         "type": ast.unparse(arg.annotation) if arg.annotation else "",
-        "required": required,
+        "required": default is None,
+        **({} if default is None else {"default": ast.unparse(default)}),
     }
 
 
@@ -263,7 +266,8 @@ def make_signature(name, arg_text, returns, description, status):
         while len(parts) > 1 and re.sub(r"\d+$", "", parts[-1]) == re.sub(r"\d+$", "", parts[-2]):
             parts = parts[:-1]
     args = [
-        {"name": part.split("=")[0].strip(), "type": "", "required": "=" not in part}
+        {"name": part.split("=")[0].strip(), "type": "", "required": "=" not in part,
+         **({"default": part.split("=", 1)[1].strip()} if "=" in part else {})}
         for part in parts
     ]
     returns = returns.strip()

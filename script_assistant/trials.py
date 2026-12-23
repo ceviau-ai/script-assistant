@@ -5,6 +5,7 @@ to the person who started it. A TD can also see it, stop it, and delete its copy
 """
 
 import json
+import time
 from datetime import datetime
 
 from .identity import TD
@@ -19,7 +20,8 @@ from .testrun_text import FAILED as TEST_FAILED
 from .testrun_text import TEXT
 
 RESTS = (DONE, FAILED, INTERRUPTED)
-CAN_CANCEL = ("", "previewing", "reading", "copying", "running")
+SLOW_COPY = 15  # seconds, then the page says that Resolve is still working
+CAN_CANCEL = ("", "freeing", "previewing", "reading", "copying", "running")
 
 
 class Trials:
@@ -34,7 +36,11 @@ class Trials:
         if values.get("reminded") is not True:  # the page did not show the reminder to save
             raise Refusal(labels["bad_request"], 400)
         self.not_during_a_test(user)
-        self.app.jobs.add_test(self.store.add_test(script_id, user, text))
+        number = self.store.add_test(script_id, user, text)
+        if values.get("low_memory") is True:  # warned, and wants to continue
+            self.store.move_test(number, [QUEUED], QUEUED,
+                                 question=json.dumps({"low_memory": True}))
+        self.app.jobs.add_test(number)
 
     def not_during_a_test(self, user):
         """During a test, the open timeline is the copy: nothing else can use it."""
@@ -48,8 +54,11 @@ class Trials:
         return row
 
     def cancel(self, user, number, values):
+        """Stop a test, or answer "stop" to the warning about the memory."""
         row = self._get(user, number)
-        if row["action"] == RUN and row["phase"] in CAN_CANCEL:
+        if row["error"] == "low_memory":
+            self._move(user, number, [FAILED], FAILED, error="cancelled", error_detail="")
+        elif row["action"] == RUN and row["phase"] in CAN_CANCEL:
             self.app.jobs.cancel_test(number)
 
     def keep(self, user, number, values):
@@ -101,12 +110,16 @@ class Trials:
         result = {
             "id": row["id"], "by": row["user_name"], "time": row["created"][:16], "busy": busy,
             "progress": "", "can_cancel": False, "cancelling": False, "result": None, "error": "",
-            "recover": None, "copy": None,
+            "recover": None, "copy": None, "note": "", "low_memory": None,
         }
         if busy:
             result.update(self._progress(row, text, user.language))
             return result
-        if row["error"] and row["action"] != DELETE:
+        if row["error"] == "low_memory":
+            result["low_memory"] = {
+                "title": text["low_memory"].format(free=row["error_detail"]),
+                "text": text["low_memory_text"]}
+        elif row["error"] and row["action"] != DELETE:
             result["error"] = self._error(row, user.language)
         if row["status"] == INTERRUPTED:
             result["recover"] = {"title": text["interrupted"], "text": text["interrupted_text"]}
@@ -129,8 +142,16 @@ class Trials:
                 step = text["step_changes" if row["phase"] == "running" else "step"]
                 progress += f" · {step.format(done=row['done'], total=row['total'])}"
         return {"progress": progress, "cancelling": cancelling,
+                "note": text["slow_copy"] if self._slow_copy(row) else "",
                 "can_cancel": row["action"] == RUN and row["phase"] in CAN_CANCEL,
                 "seconds": max(0, int((datetime.now().astimezone() - started).total_seconds()))}
+
+    @staticmethod
+    def _slow_copy(row):
+        if row["phase"] != "copying" or not row["data"]:
+            return False
+        started = json.loads(row["data"]).get("times", {}).get("copying")
+        return started is not None and time.time() - started > SLOW_COPY
 
     def _copy(self, row, run, text, language):
         """The copy in the project: is it still there, and what can be done with it?"""

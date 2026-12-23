@@ -6,7 +6,8 @@ approval. Everything runs locally. See [SPEC.md](SPEC.md) for the full design.
 
 **Status: step 8 of 8, tested live by Claude in PREVIEW_TEST, not yet tried by a person.** 29
 functions are proven in Resolve for [test runs](#which-functions-are-allowed), in one small project.
-Any other is refused. The page itself was only tried with a fake Resolve.
+Any other is refused. On the page, Claude tried two requests with the real Resolve: see
+[TESTING.md](TESTING.md).
 What to try is in [TESTING.md](TESTING.md). On a local web page, an assistant describes a task. The tool writes a
 script with a local model, checks it, and previews what it would change in the open project.
 The assistant compares the preview with the request, and sends both to the TD. The TD approves,
@@ -254,13 +255,23 @@ It accepts a limited Python: no classes, lambdas (except as a sort key), `with`,
 functions inside functions, or named arguments to Resolve functions. Every change must
 be under `if not DRY_RUN:`, and the object tested first.
 
+**Named arguments.** Resolve's documentation does not say if they work. Tried on 2026-12-23 with
+Resolve 21.2.1, on functions that only read: Resolve ignores them, without an error. For example,
+`GetClipProperty(propertyName="FPS")` answers as if nothing was given. So the checker refuses them,
+and its message shows the exact call to write, such as `timeline.DeleteClips([clip], False)`. The
+default values that this needs are in the API index since that date: an older index still works, but
+shows the order of the arguments when a value was skipped. To add them, build the index again.
+
+A variable that was given to a `Delete...` function cannot be used after it, not even to print its
+name. A list of clips that is in a variable is not followed.
+
 **An accepted script can still be wrong or harmful.** The checker does not know:
 
 - whether the script does what was asked, or changes the right clips;
 - whether values are valid: names, colors, frame numbers, values of settings, dict keys;
 - which folders a project uses, if the script opens, imports or restores another project:
   that project keeps its own settings;
-- whether an object that was tested still exists after it is deleted;
+- whether an object still exists, if it was deleted through a list that is in a variable;
 - whether a loop ends, or how long the script takes;
 - whether Resolve behaves as its documentation says;
 - whether a test is about the right thing: it only sees that the object was tested.
@@ -433,6 +444,11 @@ tool never saves the project**. If Live Save is on in Resolve, Resolve saves by 
    the current ones, and that the change is on the copy.
 5. It always goes back to the original timeline, then reads the project again and compares.
 
+Before step 1, the tool asks Ollama to unload its models, whatever keep-alive is set: on an 8 GB
+Mac, a loaded model can make Resolve very slow. The next request loads them again. If less than 20%
+of the memory is still free after a few seconds, the page says so, and you choose to continue or to
+stop. If the copy takes more than 15 seconds, the page says that Resolve is still working.
+
 The result says what changed on the copy, whether it matches the preview, what happened to linked
 clips, and whether anything changed outside the copy. If the script stopped, took too long or was
 cancelled, it says exactly what was done. A change that was sent but never answered is shown as
@@ -458,6 +474,7 @@ source clip in the bin. The list is in `script_assistant/testrun_rules.py`:
 | `MediaPool.AppendToTimeline` | Allowed |
 | `DeleteClips` with `rippleDelete` | Refused: not tested yet. The message says so |
 | `SetClipsLinked` | Refused: the video clip also lost its `PitchCorrection` speed value, for a reason that is not known |
+| `scriptapp("Resolve")`, exactly | Allowed: it gives the script the same protected stand-in as the preview, never Resolve itself. Any other form is refused |
 | Flags, and others shared with the source clip | Always refused |
 | Bins, source clips, settings, projects, and any switch of timeline, project or database | Always refused |
 | Anything else | Refused: not reviewed |

@@ -236,6 +236,39 @@ class OllamaTest(Case):
                 self.assertEqual(self.error(), key)
 
 
+class UnloadTest(Case):
+    """Ollama keeps a model for minutes, or for ever: only an explicit order frees the memory."""
+
+    def unload(self, loaded, stays=False, **config):
+        self.config = Config(**{**self.config.__dict__, **config})
+        loaded, sent = list(loaded), []
+
+        def send(config, method, path, values, timeout):
+            if path == "/api/ps":
+                return {"models": [{"name": name} for name in loaded]}
+            sent.append((path, values["model"], values["keep_alive"]))
+            if not stays:
+                loaded.remove(values["model"])
+            return {}
+        with mock.patch.object(ollama, "_send", send):
+            ollama.unload(self.config, wait=0.3)
+        return sent, loaded
+
+    def test_only_the_models_of_the_tool(self):
+        sent, left = self.unload(["writer:4b", "search:latest", "other:7b"],
+                                 ollama_model="writer:4b", ollama_search_model="search")
+        self.assertEqual(sent, [("/api/generate", "search:latest", 0),
+                                ("/api/generate", "writer:4b", 0)])
+        self.assertEqual(left, ["other:7b"])
+
+    def test_nothing_to_unload(self):
+        self.assertEqual(self.unload([], ollama_model="writer:4b")[0], [])  # and loads nothing
+
+    def test_a_model_that_stays(self):
+        with self.assertRaises(ModelError):
+            self.unload(["writer:4b"], stays=True, ollama_model="writer:4b")
+
+
 class CommandTest(Case):
     def run_write(self, *replies, request=REQUEST):
         """Return (standard output, error output, exit code)."""

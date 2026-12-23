@@ -169,7 +169,25 @@ never change a project. **Step 8 does: a test run adds a copy of the timeline.**
 **Tested live by Claude in PREVIEW_TEST, not yet tried by a person.**
 
 Everything here was built with a fake Resolve. In the real one, Claude ran
-the live tests below on 2026-12-23. The page itself was not tried with the real Resolve.
+the live tests below on 2026-12-23.
+
+On the page, with the real Resolve and the real model, Claude tried two requests the same day:
+
+- [x] Color the first clip of video track 1 blue: from the request to the deletion of the copy, all
+      clean. (Claude)
+- [x] Delete the last clip of video track 1, which has linked audio: the warning is there, and the
+      test on the copy is clean. (Claude)
+- [x] Delete the copy of that second test. The project is back to its earlier state. (Claude)
+
+In that second test, Resolve took more than 3 minutes to make and open the copy, instead of about 2
+seconds. The Mac had 9% of its memory free, with the model still loaded. The tool now unloads the
+model before each test. The same request, tried again from the page with 10% free before the unload,
+took 1.4 seconds for the copy. So memory is the probable cause, but one try does not prove it.
+
+- [ ] If memory is low, the page warns you before the test, and you can continue or stop. Only tried
+      with a fake Resolve.
+- [ ] If the copy takes more than 15 seconds, the page says that Resolve is still working. Only
+      tried with a fake Resolve.
 
 ## Live tests, in this order
 

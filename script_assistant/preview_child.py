@@ -41,10 +41,16 @@ def compile_script(source):
 
 def make_globals(resolve, say):
     """Only what the checker allows. It is a second barrier, not a sandbox."""
+    def scriptapp(app):
+        """Resolve's own scriptapp would give the real object: a script only gets the stand-in."""
+        if app != "Resolve":
+            raise ValueError("scriptapp")
+        return resolve
+
     modules = {}
     for name, members in MODULES.items():
         if name == RESOLVE_MODULE:
-            modules[name] = SimpleNamespace(scriptapp=lambda app: resolve)
+            modules[name] = SimpleNamespace(scriptapp=scriptapp)
         elif name == "sys":
             modules[name] = SimpleNamespace(exit=sys.exit)
         else:
