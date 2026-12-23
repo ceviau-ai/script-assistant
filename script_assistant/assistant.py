@@ -25,6 +25,7 @@ from .store import (
     BUSY, CANCELLED, ERROR, INTERRUPTED, MATCHES, NO_PREVIEW, NOT_POSSIBLE, QUESTION, QUEUED, READY,
     REFUSED, REPLACED, SENT, SEVERAL, WITHOUT_SCRIPT, Store, now,
 )
+from .realruns import RealRuns
 from .td import Inbox, Library
 from .trials import Trials
 from .writer import MAX_ATTEMPTS
@@ -42,7 +43,7 @@ class Assistant:
         self.resolve_lock = Lock()
         self.index_lock = Lock()
         self.index, self.index_time = None, None
-        self.trials = Trials(self)
+        self.trials, self.reals = Trials(self), RealRuns(self)
         self.inbox, self.library = Inbox(self), Library(self)
 
     def close(self):

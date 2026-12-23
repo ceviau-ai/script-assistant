@@ -102,6 +102,11 @@ These checks reduce risk but are not a full sandbox. TD approval stays required 
 - A timeline copy does not protect the Media Pool. Block test runs of scripts that change bins, clips or project settings; those need a duplicate project.
 - A test run only allows functions that a live test proved, one by one, to change the copy and nothing else. The others are refused, including ripple deletion, which was not tested yet.
 - The tool never saves the project. It always goes back to the original timeline, also after a cancel or a problem.
+- A real run (step 9) is only for the current approved version of a library script, just after a complete preview, and after a clear confirmation. The preview is repeated just before the run, and any difference stops it.
+- A real run only allows functions on the reviewed "adds only" list, each proven by its own live test. The first list only makes a new bin and subclips in it.
+- The path of a media file must be exactly what Resolve gave for a clip already in the project. The checker, the preview and the run all refuse any other path.
+- After a real run, the whole project is compared. Anything more than the new bin and its subclips is shown as a warning.
+- Undo removes only what this run added, found by unique ID, after a confirmation. It refuses if something is used in a timeline.
 - A copy is only deleted after a confirmation, and a second one if it was edited since the test.
 - Footage and network volumes are read only.
 - Log who ran what, when, on which project, and the result.
@@ -148,8 +153,10 @@ For now, use a simple role switch in development. Keep identity in one module so
 8. Test run on a duplicated timeline (tested live by Claude in PREVIEW_TEST, not yet tried by a person)
    - Keep everything that talks to Resolve in one separate module, so that it can later become a small helper on each station (see "Later"). The rest of the tool must not assume that Resolve is on the same computer.
 
+9. Real run of approved library scripts that only add things to the project, starting with subclips between In and Out (tested live in PREVIEW_TEST; the page was only tried with a fake Resolve)
+
 ## Later
-Not part of the 8 steps. Do not build it before it is asked for.
+Not part of the 9 steps. Do not build it before it is asked for.
 - **Fill in the values of an approved script.** A library script keeps its values (track number, color, names) as simple named lines at the top. Later, assistants fill in these values in a small form, so one approved script works for any track or color. Each new set of values still needs its own check and preview.
 - **Central server, with a helper on each station.** The server holds the logins, requests, inbox, library and model. A small helper on each station talks to Resolve.
   - The TD registers each station once.

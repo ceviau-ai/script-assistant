@@ -93,6 +93,12 @@ READS_PATH = set(
     "ApplyGradeFromDRX RevealInStorage AddClipMattesToMediaPool "
     "AddTimelineMattesToMediaPool".split())
 
+# Adds files to the Media Pool by their path. The path must be the "File Path" of a clip that is
+# already in the project, never text of the script: see check_media() in checker.py, and
+# FootagePath in preview_gate.py, which checks the real value.
+ADDS_MEDIA = {"AddItemListToMediaPool"}
+MEDIA_ITEM_KEYS = {"media", "startFrame", "endFrame"}
+
 # Project and timeline settings. The name of each setting must be written in the script.
 SETS_SETTINGS = {"SetSettings"}
 PATH_SETTINGS = set(  # choose a folder

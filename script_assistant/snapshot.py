@@ -22,14 +22,37 @@ TRACK_TYPES = ("video", "audio", "subtitle")
 
 
 class Reader:
-    """gate is a Gate. tick(done, total) is called after each timeline or bin."""
+    """gate is a Gate. tick(done, total) is called after each clip, timeline and bin."""
 
     def __init__(self, gate, tick=lambda done, total: None):
         self.gate, self.tick = gate, tick
+        self.done, self.total = 0, 0  # clips, timelines and bins
         self.values, self.names = {}, {}
 
     def result(self):
         return {"values": self.values, "names": self.names}
+
+    def advance(self):
+        self.done += 1
+        self.total = max(self.total, self.done)
+        self.tick(self.done, self.total)
+
+    def count(self, project):
+        """How much there is to read, from a few quick reads, for the progress."""
+        look = self.gate.look
+        for position in range(1, (look(project, "GetTimelineCount") or 0) + 1):
+            timeline = look(project, "GetTimelineByIndex", position)
+            self.total += 1
+            for kind in TRACK_TYPES if timeline else ():
+                for track in range(1, (look(timeline, "GetTrackCount", kind) or 0) + 1):
+                    self.total += len(look(timeline, "GetItemListInTrack", kind, track) or [])
+        pool = look(project, "GetMediaPool")
+        root = look(pool, "GetRootFolder") if pool else None
+        todo = [root] if root else []
+        while todo:
+            folder = todo.pop()
+            self.total += 1 + len(look(folder, "GetClipList") or [])
+            todo += look(folder, "GetSubFolderList") or []
 
     def read(self, kind, thing, name, *args):
         """Read one value and keep it. An error is kept too, so it is also compared."""
@@ -87,10 +110,12 @@ class Reader:
                         "type": "TimelineItem", "name": values["GetName"], "timeline": number,
                         "track": [kind, track], "start": values["GetStart"]}
                     items.append(self.id(clip))
+                    self.advance()
         return items
 
     def project(self, project, skip=None):
         """Everything except the timeline whose unique ID is skip."""
+        self.count(project)
         self.names[self.id(project)] = {"type": "Project", "name": None}
         found = self.read_all("project", project, PROJECT)
         self.names[self.id(project)]["name"] = found["GetName"]
@@ -99,16 +124,15 @@ class Reader:
             self.values[f"timeline|{self.id(current)}|GetCurrentTimecode"] = self.gate.look(
                 current, "GetCurrentTimecode")
         count = found["GetTimelineCount"] if isinstance(found["GetTimelineCount"], int) else 0
-        total = count + 1
         for position in range(1, count + 1):
             timeline = self.gate.look(project, "GetTimelineByIndex", position)
             if timeline and self.id(timeline) != skip:
                 self.timeline(timeline)
-            self.tick(position, total)
+            self.advance()
         pool = self.read("project", project, "GetMediaPool")
         if hasattr(pool, "_owner"):
             self.pool(pool)
-        self.tick(total, total)
+        self.tick(self.done, self.done)
 
     def pool(self, pool):
         self.read("pool", pool, "GetCurrentFolder")
@@ -121,7 +145,9 @@ class Reader:
                 values = self.read_all("clip", clip, CLIP)
                 self.names[self.id(clip)] = {"type": "MediaPoolItem", "name": values["GetName"],
                                              "bin": name}
+                self.advance()
             todo += self.things(self.read("bin", folder, "GetSubFolderList"))
+            self.advance()
 
 
 def read_copy(gate, copy, tick=lambda done, total: None):

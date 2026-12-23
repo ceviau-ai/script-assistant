@@ -434,7 +434,8 @@ PAGE_TEXT = {
         "test_not_now": "Pas maintenant",
         "test_cancelling": "Annulation : retour à la timeline d'origine…",
         "test_recover": "Revenir à l'origine et comparer",
-        "test_busy": "Un test est en cours dans Resolve. Attendez qu'il soit terminé.",
+        "test_busy": "Un test ou un lancement réel est en cours dans Resolve. Attendez qu'il soit "
+                     "terminé.",
         "copy_keep": "Garder la copie",
         "copy_delete": "Supprimer la copie",
         "copy_sure": "Supprimer cette copie du projet ? L'outil ne peut pas la remettre. Il ne voit "
@@ -460,7 +461,7 @@ PAGE_TEXT = {
         "test_not_now": "Not now",
         "test_cancelling": "Cancelling: going back to the original timeline…",
         "test_recover": "Go back to the original and compare",
-        "test_busy": "A test is running in Resolve. Wait until it is finished.",
+        "test_busy": "A test or a real run is in progress in Resolve. Wait until it is finished.",
         "copy_keep": "Keep the copy",
         "copy_delete": "Delete the copy",
         "copy_sure": "Delete this copy from the project? The tool cannot bring it back. It does not "

@@ -4,10 +4,11 @@ Describe a DaVinci Resolve task in plain French or English. The tool drafts a
 Python script, checks it, previews it, and sends it to a technical director for
 approval. Everything runs locally. See [SPEC.md](SPEC.md) for the full design.
 
-**Status: step 8 of 8, tested live by Claude in PREVIEW_TEST, not yet tried by a person.** 29
-functions are proven in Resolve for [test runs](#which-functions-are-allowed), in one small project.
-Any other is refused. On the page, Claude tried two requests with the real Resolve: see
-[TESTING.md](TESTING.md).
+**Status: step 9 of 9.** Test runs and real runs were tested live in one small project,
+PREVIEW_TEST, with Resolve 21.2.1. 29 functions are proven for [test runs](#which-functions-are-allowed),
+and 3 for [real runs](#real-runs). Any other is refused. The page of the real runs was only tried with
+a fake Resolve. To put this tool in the main web UI, start with the [Handoff](#handoff).
+
 What to try is in [TESTING.md](TESTING.md). On a local web page, an assistant describes a task. The tool writes a
 script with a local model, checks it, and previews what it would change in the open project.
 The assistant compares the preview with the request, and sends both to the TD. The TD approves,
@@ -68,8 +69,9 @@ Open the address it prints. Press Ctrl+C to stop.
 4. Answer "Does the preview match your request?", then **Send to TD**. "No" and "Not sure" can
    be sent too, with a visible flag.
 
-The script can also be [tested on a copy of the timeline](#test-runs). **There is no way to run it
-on the open timeline itself.**
+The script can also be [tested on a copy of the timeline](#test-runs). **A request can
+never be run on the open timeline itself.** Only an approved script of the library can have a
+[real run](#real-runs), and only if it does nothing but add subclips in a new bin.
 
 - **A script is never sent without a preview.** If Resolve is closed, the script is kept until a
   preview works. The request can always be sent without a script instead.
@@ -120,8 +122,8 @@ code.
 
 `/library` shows the approved scripts: name, description, author, approver, date and Resolve
 version. The author is the person who made the request. Assistants can open a script and preview
-it in the project that is open, or [test it on a copy](#test-runs). **There is no way to run one
-on the open timeline itself.**
+it in the project that is open, or [test it on a copy](#test-runs). If it only adds subclips in
+a new bin, they can also [run it for real](#real-runs).
 
 - The search works in French and in English, by words and by meaning. While the model writes, or
   without Ollama, it uses words only, and says so. Two descriptions, one per language, then help.
@@ -151,10 +153,11 @@ their results can be compared. **The effect on the score of the model was not me
 ## Database
 
 Everything is in `data_dir/requests.sqlite3`. The first start of step 7 added the tables of the TD
-inbox and the library, and the first start of step 8 adds the test runs. Just before, the tool saves
-a copy beside it, named after the old version: `requests-v1-backup.sqlite3` or
-`requests-v2-backup.sqlite3`. An older version of the tool cannot open the new database: to go back,
-use that copy. The test runs are also the log: who ran what, when, on which project, and the result.
+inbox and the library, the first start of step 8 adds the test runs, and the first start of step 9 adds the real runs. Just
+before, the tool saves
+a copy beside it, named after the old version: `requests-v1-backup.sqlite3`,
+`requests-v2-backup.sqlite3` or `requests-v3-backup.sqlite3`. An older version of the tool cannot open the new database: to go back,
+use that copy. The test runs and the real runs are also the log: who ran what, when, on which project, and the result.
 Git ignores
 the database and its copies, wherever `data_dir` is.
 
@@ -515,22 +518,181 @@ If the playhead was after the last image, it goes to the last image, which is no
 Only `script_assistant/station.py` gives the rest of the tool access to Resolve, so that this part
 can later move to a helper on each station.
 
+## Real runs
+
+The three functions below were proven on 2026-12-23, with Resolve 21.2.1, in one small project: 5
+subclips from a camera file whose timecode does not start at zero, a 55 fps file, a 23.976 fps file and
+a WAV, on a timeline of 24 fps. A person checked the pictures, and the undo was clean. The page itself
+was only tried with a fake Resolve.
+
+**Run for real**, in the library only, runs the current approved version on the open project. Both
+roles can use it. It is only for scripts that ADD things, and nothing else:
+
+| Function | Rule |
+|---|---|
+| `MediaPool.AddSubFolder` | A new bin |
+| `MediaPool.SetCurrentFolder` | Only to open that new bin |
+| `MediaStorage.AddItemListToMediaPool` | Only subclips, only in that new bin. The file path must be exactly what Resolve gave for a clip that is already in the project, never text from the script |
+
+1. The tool makes a new preview. It must be complete, and use only these functions.
+2. The page shows the project, the timeline, the new bin, every subclip with its source timecode, and
+   every clip that will NOT be included, with the reason. The count of these is at the top, and
+   multicam clips come first.
+3. You confirm, and say that the project is saved. **The tool never saves the project.**
+4. The preview is made again. If anything is different from what you confirmed, nothing runs.
+5. The script runs. Then the tool opens the earlier bin again, reads the whole project, and compares.
+   Anything more than the new bin and its subclips is a red warning.
+
+- **Cancel** stops between two additions. The page then lists what was added.
+- **Undo** asks for a confirmation. It removes only the subclips of this run, found by their unique
+  ID, then the bin if it is empty. It refuses if one of them is used in a timeline, and names it. If
+  one was edited since, it shows the edits and asks again. Files on the disk are never touched.
+- If the tool was stopped during a run, the page offers to compare first.
+- One run or test at a time. A run belongs to the person who started it. A TD also sees it, and can
+  undo it.
+
+### The subclip script
+
+`scripts/subclips_in_out.py` makes a subclip of each clip between In and Out of the open timeline, on
+every video and audio track, in a new bin named after the timeline. It is not in the library by
+itself: see [below](#put-it-in-the-library).
+
+- A clip that crosses In or Out is cut there. Without an In or an Out, the script stops and says so.
+- Linked picture and sound from the same file make one subclip. If their lengths differ, it covers
+  both.
+- The same part of the same file, used twice, makes one subclip. Different parts make several.
+- If only the sound of a video file is used, the preview says that the subclip also has the picture.
+- Disabled clips and tracks are included.
+- Skipped and listed: multicam and compound clips, titles, generators, adjustment clips, stills,
+  offline media, speed changes and freeze frames.
+- If a clip has another frame rate than the timeline, its part is converted, and a frame that is
+  only partly shown is kept.
+
+- **Known limit:** the thumbnails that Resolve gives to scripts can show "Media Offline" for a
+  subclip. The subclip still plays normally on a timeline.
+
+### Put it in the library
+
+This works for any script that a person wrote.
+
+1. As Assistant, write a request that says what the script does, then click **Cancel** while the model
+   works. Click **Send to TD without a script**.
+2. As TD, open the request in the inbox, click **Write a script**, paste the code, then click **Save
+   and preview**. For the subclip script, a timeline with an In and an Out must be open.
+3. Write the name and the two descriptions, then click **Approve**.
+
+If the model finished before the cancel, send its script anyway. The TD then opens the code, clicks
+**Edit the code**, and replaces all of it.
+
+### Prove it in Resolve
+
+```bash
+python3 -m evaluation.live_real_run
+```
+
+Without a name, this lists the steps and touches nothing. The step `read` changes nothing. The others
+**really change the open project**, only if it is named exactly `PREVIEW_TEST`. The result is then
+written by hand in `script_assistant/realrun_rules.py`.
+
+The comparison checks names, timecodes and lengths. It cannot compare pictures: a person must look.
+
+## Handoff
+
+For the person who puts this tool in the main web UI.
+
+### What works
+
+- From a request in French or English to a checked script, its preview, and the TD's decision.
+- The library, with its versions, and a search in both languages.
+- Test runs on a copy of the timeline: 29 functions, tested live in one small project.
+- Real runs of approved scripts that only add subclips in a new bin, with Undo: tested live from the
+  command line in one small project.
+
+### What is left
+
+- Try the real runs on the page with the real Resolve, then the other open lines of
+  [TESTING.md](TESTING.md).
+- Put the subclip script [in the library](#put-it-in-the-library). The library is in the local
+  database, not in Git.
+- Replace the development roles with the login of the main web UI.
+- A central server with a helper on each station, and forms for the values of a script: see "Later" in
+  [SPEC.md](SPEC.md).
+
+### Start it
+
+Do the [set up](#set-up), then:
+
+```bash
+python3 -m script_assistant index
+```
+
+```bash
+python3 -m script_assistant
+```
+
+It needs Python 3.9 and no package. Resolve must be open, with **External scripting** set to **Local**
+in its preferences. Ollama must run, with the models of `config.json`. Without Ollama, the inbox, the
+library and the runs still work, but no script is written.
+
+### Pages
+
+| Page | For | Contents |
+|---|---|---|
+| `/` | Everyone | Requests: write, preview, test on a copy, send to the TD |
+| `/inbox` | TD only | Requests to approve, reject or edit |
+| `/library` | Everyone | Approved scripts: search, preview, test on a copy, run for real. A TD can also edit and withdraw |
+| `/status` | Everyone | Configuration and API index |
+
+The pages call `/api/...`, which answers in JSON. It is only made for these pages, and is not a stable
+API. All colors and sizes are in `script_assistant/web/style.css`.
+
+### What it needs from the main web UI
+
+For each HTTP request, `current_user()` in `script_assistant/identity.py` must return:
+
+| Field | Value |
+|---|---|
+| `id` | A fixed identifier of the person. Requests and runs are saved under it, so it must never change |
+| `name` | The user name shown on the pages and in the log |
+| `role` | `assistant` or `td` |
+| `language` | `fr` or `en` |
+
+This is the only module that knows who the user is. Today it gives two fixed users, chosen with a
+cookie: **anyone can become TD**. `remember_role()` and the role switch must go. The role must come from
+the login, never from something that the browser can change. Each action is checked on the server.
+
+The server only accepts a local address, and refuses a call that comes from another site. Do not remove
+these two protections before there is a real login.
+
+### Known limits
+
+- **Drop frame timecode** was never tested in the real Resolve, only computed and tested in code.
+- **Small AI model.** It is chosen for an 8 GB Mac, and often makes mistakes. The checker and the
+  preview catch some of them. A person must always compare the preview with the request.
+- **Resolve on the same computer only.** The tool controls the Resolve of the computer that runs the
+  server, not the one of the person who opens the page. Only `script_assistant/station.py` gives access
+  to Resolve, so that this part can move to a helper on each station.
+- **Shared projects.** Nothing prevents a run while someone else works in the same project. Do not use
+  test runs or real runs there yet.
+- Live tests were made in one small project, with one version of Resolve.
+
 ## Test
 
 ```bash
 python3 -m unittest
 ```
 
-This takes about a minute. If a Mac goes to sleep during the tests, they wait until it wakes up, and
+This takes about two minutes. If a Mac goes to sleep during the tests, they wait until it wakes up, and
 seem to hang. To avoid this, use `caffeinate -i python3 -m unittest`.
 
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, preview, test runs, TD inbox and library, storage, background work, interface text, web pages |
+| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, preview, test runs, real runs, TD inbox and library, storage, background work, interface text, web pages |
 | `notes/` | One short Markdown file per technical note; copy `TEMPLATE.md` |
-| `evaluation/` | Requests to compare models, their results, and the live tests of the preview and of the test runs |
+| `evaluation/` | Requests to compare models, their results, and the live tests of the preview, of the test runs and of the real runs |
+| `scripts/` | Scripts to propose for the library. A TD must still approve them |
 | `TESTING.md` | What a person must still try by hand |
 | `tests/` | Automated tests |
 | `tests/scripts/` | Good and bad scripts for the checker. They are never run. |

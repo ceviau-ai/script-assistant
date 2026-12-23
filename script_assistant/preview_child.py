@@ -13,7 +13,8 @@ import traceback
 from types import SimpleNamespace
 
 from .checker import BUILTINS, _is_dry_run_line, check_script
-from .checker_rules import EXCEPTIONS, MODULES, RESOLVE_MODULE
+from .checker_rules import ADDS_MEDIA, EXCEPTIONS, MODULES, RESOLVE_MODULE
+from .coverage import Coverage
 from .preview_gate import SCRIPT_NAME, Gate
 
 MAX_MESSAGES = 200
@@ -116,7 +117,20 @@ def run_job(job, emit, connect, halt):
     except Exception as error:
         emit({"kind": "crash", "line": script_line(error),
               "text": f"{type(error).__name__}: {error}"[:MAX_MESSAGE]})
+    cover(gate, job["source"], emit)
     gate.end()
+
+
+def cover(gate, source, emit):
+    """If the script makes subclips between In and Out, say which clips it leaves out."""
+    if not any(name in source for name in ADDS_MEDIA) or not gate.sent["Timeline.GetMarkInOut"]:
+        return
+    project = gate.look(gate.look_resolve(), "GetCurrentProject")
+    timeline = gate.look(project, "GetCurrentTimeline") if project else None
+    if timeline and gate.where() == gate.place:
+        found = Coverage(gate, timeline, gate.subclips).read()
+        if found:
+            emit(found)
 
 
 def main(connect=connect):

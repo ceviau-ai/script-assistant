@@ -19,7 +19,8 @@ function select(id) {
   refresh();
 }
 
-const isBusy = (data) => Boolean(data && (data.run.busy || testBusy(data) || (data.review && data.review.run.busy)));
+const isBusy = (data) => Boolean(data && (data.run.busy || testBusy(data)
+  || (typeof realBusy === "function" && realBusy(data)) || (data.review && data.review.run.busy)));
 
 async function refresh() {
   clearTimeout(timer);

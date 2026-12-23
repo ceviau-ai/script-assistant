@@ -15,6 +15,7 @@ import re
 import sys
 from collections import Counter
 
+from .checker_rules import ADDS_MEDIA, MEDIA_ITEM_KEYS
 from .preview_rules import (
     GETS_CURRENT, LEAVES_PROJECT, MAY_CHANGE_CURRENT, NEEDS_CURRENT_TIMELINE, NEW_NAME, PLACES_AT,
     READ_ONLY, SETS_CURRENT, USES_CURRENT, stale_after,
@@ -23,6 +24,7 @@ from .preview_rules import (
 SCRIPT_NAME = "<script>"
 MAX_CHANGES = 5000
 PLAIN = (str, int, float, bool, bytes, type(None))
+READS_SHOWN = 200  # how often the number of reads is sent, for the progress
 NOT_KNOWN = object()  # what is current, after a change that may have changed it
 
 
@@ -56,6 +58,13 @@ class Thing:
 
     def __repr__(self):
         return f"<{self._owner}>"
+
+
+class FootagePath(str):
+    """The file of a clip of the project, exactly as Resolve gave it. clip is its stand-in.
+
+    Any operation on it gives ordinary text, so a script cannot change it.
+    """
 
 
 class Unknown:
@@ -92,6 +101,7 @@ class Gate:
         self.emit = emit
         self.halt = halt
         self.functions = {(f["object"], f["name"]): f for f in index["functions"]}
+        self.read_count = 0
         self.sent = Counter()  # every function really sent to Resolve
         self.recorded = 0
         self.by_object = {}  # recorded changes: {key of the object: [(name, arguments, line)]}
@@ -105,6 +115,8 @@ class Gate:
         self.playhead = None
         self.tracks_gone = {}  # {(key of the timeline, type): original numbers of deleted tracks}
         self.hidden = {}  # {(key of the object, frame): hidden data of the marker, or None}
+        self.sources = {}  # {key of a clip of the bins: what source() found}
+        self.subclips = []  # every subclip that the script would add
         self.timelines = {}  # {key of the timeline: its first frame, end and frame rate}
 
     # --- Entrance ------------------------------------------------------------------
@@ -119,7 +131,13 @@ class Gate:
         if name not in READ_ONLY.get(thing._owner, ()):
             raise AssertionError(f"{thing._owner}.{name} must not be sent to Resolve")
         self.sent[f"{thing._owner}.{name}"] += 1
+        self.count_read()
         return getattr(thing._real, name)(*args)
+
+    def count_read(self):
+        self.read_count += 1
+        if self.read_count % READS_SHOWN == 0:
+            self.emit({"kind": "reading", "count": self.read_count})
 
     def stop(self, code, **values):
         self.emit({"kind": "stop", "line": self.line(), "code": code, "values": values,
@@ -171,8 +189,54 @@ class Gate:
             self.uncertain("after_switch", read=full_name)
         self.check_stale(thing, name, args)
         real = [self.unwrap(arg) for arg in args]
-        return self.wrap(self.send(thing, name, real), self.returns(thing._owner, name),
-                         (thing, name, args, 0))
+        return self.footage(thing, name, args, self.wrap(
+            self.send(thing, name, real), self.returns(thing._owner, name),
+            (thing, name, args, 0)))
+
+    @staticmethod
+    def footage(thing, name, args, value):
+        """Mark the path of a clip, so that check_media() knows where it comes from."""
+        if (thing._owner, name) == ("MediaPoolItem", "GetClipProperty") \
+                and args == ("File Path",) and isinstance(value, str) and value:
+            value = FootagePath(value)
+            value.clip = thing
+        return value
+
+    def check_media(self, thing, name, args):
+        """The checker already refuses any other file. This checks the real values."""
+        if name not in ADDS_MEDIA:
+            return
+        infos = args[0] if args and isinstance(args[0], (list, tuple)) else [None]
+        for info in infos:
+            if not isinstance(info, dict) or not set(info) <= MEDIA_ITEM_KEYS \
+                    or type(info.get("media")) is not FootagePath:
+                self.stop("media_path", change=f"{thing._owner}.{name}")
+
+    def source(self, clip):
+        """What is needed about a clip of the bins to describe a part of it."""
+        key = self.key(clip)
+        if key not in self.sources:
+            found = self.look(clip, "GetClipProperty")
+            found = found if isinstance(found, dict) else {}
+            status = str(found.get("Online Status") or "").lower()
+            self.sources[key] = {
+                "id": str(key[-1]), "name": self.look(clip, "GetName"),
+                "path": str(found.get("File Path") or ""), "type": str(found.get("Type") or ""),
+                "tc": str(found.get("Start TC") or ""), "rate": str(found.get("FPS") or ""),
+                "offline": "offline" in status or "hors ligne" in status}
+        return self.sources[key]
+
+    def describe_subclips(self, infos):
+        """What each subclip would contain, from its source clip."""
+        found = []
+        for info in infos:
+            source = self.source(info["media"].clip)
+            start, end = info.get("startFrame"), info.get("endFrame")
+            found.append({
+                "path": str(info["media"]), "source": source["id"], "name": source["name"],
+                "tc": source["tc"], "rate": source["rate"], "start": start, "end": end,
+                "picture": source["type"].lower() not in ("audio", "")})
+        return found
 
     def check_stale(self, thing, name, args):
         if not self.recorded:
@@ -205,6 +269,7 @@ class Gate:
     def change(self, thing, name, args):
         if self.recorded >= MAX_CHANGES:
             self.stop("too_many", count=MAX_CHANGES)
+        self.check_media(thing, name, args)
         if self.left_project and thing._real is not None and thing._owner not in (
                 "Resolve", "ProjectManager", "MediaStorage"):
             self.stop("left_project", read=f"{thing._owner}.{name}")
@@ -216,6 +281,7 @@ class Gate:
         event = {**self.describe(thing, name, args), **self.deleted_clips(thing, name, args)}
         self.follow_hidden(key, name, args)
         self.emit({**event, **self.counts()})
+        self.subclips += event.get("subclips", [])
         self.recorded += 1
         self.by_object.setdefault(key, []).append((name, event["args"], event["line"]))
         self.by_name.setdefault(name, event["line"])
@@ -231,6 +297,8 @@ class Gate:
             event["into"] = self.what_is_current(thing, kind)
             if self.current.get(kind) is NOT_KNOWN:
                 self.uncertain("unknown_target", change=f"{thing._owner}.{name}", what=kind)
+        if name in ADDS_MEDIA:
+            event["subclips"] = self.describe_subclips(args[0])
         if name == "SetCurrentTimeline" and args and isinstance(args[0], Thing):
             event["already"] = self.key(args[0]) == self.open_timeline()
         if thing._owner == "Timeline" and name == "SetCurrentTimecode" and args:
@@ -411,6 +479,8 @@ class Gate:
     def unwrap(self, value):
         if isinstance(value, Thing):
             return value._real
+        if isinstance(value, FootagePath):
+            return str(value)
         if isinstance(value, dict):
             return {key: self.unwrap(item) for key, item in value.items()}
         if isinstance(value, (list, tuple, set)):

@@ -1,12 +1,15 @@
 """The only door to Resolve for the rest of the tool.
 
-Everything behind it runs on the computer where Resolve is open: preview.py, testrun.py and the
-processes that they start. Today it is the same computer. Later, this can become a small helper on
-each station: so what goes in and out is plain data, and each job checks the script again itself.
+Everything behind it runs on the computer where Resolve is open: preview.py, testrun.py,
+realrun.py and the processes that they start. Today it is the same computer. Later, this can become
+a small helper on each station: so what goes in and out is plain data, and each job checks the
+script again itself.
 """
 
 from .preview import TIME_LIMIT, Preview, read_place, run_preview
+from .realrun import RealRun, prepare, real_run, undo_run
+from .realrun import finish_run as finish_real_run
 from .testrun import TestRun, delete_copy, finish_run, test_run
 
-__all__ = ["TIME_LIMIT", "Preview", "TestRun", "delete_copy", "finish_run", "read_place",
-           "run_preview", "test_run"]
+__all__ = ["TIME_LIMIT", "Preview", "RealRun", "TestRun", "delete_copy", "finish_real_run",
+           "finish_run", "prepare", "read_place", "real_run", "run_preview", "test_run", "undo_run"]

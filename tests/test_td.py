@@ -439,7 +439,8 @@ class ServerRefusesAssistantsTest(TdCase):
 
     def test_every_action_is_in_the_test_above(self):
         """A new action must be added there, or to what everyone can do."""
-        everyone = {"library": {"listing", "show", "code", "try_out", "cancel", "test"},
+        everyone = {"library": {"listing", "show", "code", "try_out", "cancel", "test",
+                                "run"},
                     "inbox": {"listing", "show"}}
         for place, desk in (("inbox", self.inbox), ("library", self.library)):
             actions = {name for name in dir(desk) if not name.startswith("_")

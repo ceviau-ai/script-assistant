@@ -121,6 +121,60 @@ TEXT = {
     },
 }
 
+# What a script that makes subclips between In and Out would do. See coverage.py
+SUBCLIPS = {
+    "fr": {
+        "range": "Entre In ({first}) et Out ({last})",
+        "skipped": "{count} clip(s) ne seront PAS inclus",
+        "skipped_done": "{count} clip(s) n'ont PAS été inclus",
+        "none_skipped": "Les {count} clips entre In et Out sont tous inclus.",
+        "not_checked": "L'outil ne sait pas quels clips ne sont pas inclus : il n'a pas trouvé un "
+                       "seul point In et un seul point Out.",
+        "title": "{count} subclip(s) à créer", "title_done": "{count} subclip(s) créés",
+        "sentence": "Ajoute {count} subclip(s) dans le bin ouvert.",
+        "times": "{first} → {last}", "no_times": "timecode source inconnu", "frames": "{count} frames",
+        "picture": "Seul le son est sur la timeline. Le subclip contiendra AUSSI l'image.",
+        "picture_done": "Seul le son est sur la timeline. Le subclip contient AUSSI l'image.",
+        "why": {
+            "multicam": "Clip multicam : il n'a pas de fichier à lui.",
+            "compound": "Compound clip ou timeline : il n'a pas de fichier à lui.",
+            "generated": "Titre, générateur, effet ou adjustment clip : il n'a pas de fichier.",
+            "offline": "Le média est offline.",
+            "speed": "Changement de vitesse ou freeze frame.",
+            "still": "Image fixe.", "sequence": "Séquence d'images.",
+            "unknown_type": "Type de clip que l'outil ne connaît pas.",
+            "unclear": "Les images source données par Resolve ne correspondent pas à la durée sur "
+                       "la timeline.",
+            "missed": "Le script n'en fait pas de subclip, et l'outil ne voit pas pourquoi.",
+        },
+    },
+    "en": {
+        "range": "Between In ({first}) and Out ({last})",
+        "skipped": "{count} clip(s) will NOT be included",
+        "skipped_done": "{count} clip(s) were NOT included",
+        "none_skipped": "All {count} clips between In and Out are included.",
+        "not_checked": "The tool does not know which clips are left out: it did not find a single "
+                       "In point and a single Out point.",
+        "title": "{count} subclip(s) to make", "title_done": "{count} subclip(s) made",
+        "sentence": "Adds {count} subclip(s) to the open bin.",
+        "times": "{first} → {last}", "no_times": "source timecode not known", "frames": "{count} frames",
+        "picture": "Only the sound is on the timeline. The subclip will ALSO contain the picture.",
+        "picture_done": "Only the sound is on the timeline. The subclip ALSO contains the picture.",
+        "why": {
+            "multicam": "Multicam clip: it has no file of its own.",
+            "compound": "Compound clip or timeline: it has no file of its own.",
+            "generated": "Title, generator, effect or adjustment clip: it has no file.",
+            "offline": "The media is offline.",
+            "speed": "Speed change or freeze frame.",
+            "still": "Still image.", "sequence": "Image sequence.",
+            "unknown_type": "A type of clip that the tool does not know.",
+            "unclear": "The source frames that Resolve gives do not agree with the length on the "
+                       "timeline.",
+            "missed": "The script does not make a subclip of it, and the tool sees no reason.",
+        },
+    },
+}
+
 DANGER = {
     "fr": {"cut": "COUPE", "delete": "SUPPRIME", "replace": "REMPLACE OU ÉCRASE",
            "disable": "DÉSACTIVE", "unreviewed": "FONCTION NON VÉRIFIÉE"},
@@ -158,6 +212,8 @@ STOPPED = {
         "left_project": "le script aurait changé ou fermé le projet. La suite ne peut pas être lue "
                         "({read}).",
         "too_many": "plus de {count} changements. Le script tourne peut-être sans fin.",
+        "media_path": "{change} reçoit un fichier qui ne vient pas d'un clip du projet, ou d'autres "
+                      "valeurs que media, startFrame et endFrame.",
         "wrong_project": "le projet ouvert est « {name} », pas « {expected} ». Rien n'a été lancé.",
     },
     "en": {
@@ -170,6 +226,8 @@ STOPPED = {
         "left_project": "the script would have changed or closed the project. What follows cannot "
                         "be read ({read}).",
         "too_many": "more than {count} changes. The script may be running forever.",
+        "media_path": "{change} is given a file that does not come from a clip of the project, or "
+                      "other values than media, startFrame and endFrame.",
         "wrong_project": "the open project is \"{name}\", not \"{expected}\". Nothing was run.",
     },
 }

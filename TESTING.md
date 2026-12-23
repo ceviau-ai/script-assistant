@@ -5,12 +5,14 @@ that nobody has confirmed that exact line. "(Claude)" means that Claude tried it
 a copy of the data and in `PREVIEW_TEST`: a person has not confirmed it.
 
 Use the throwaway project `PREVIEW_TEST` only, and check its name in Resolve first. Steps 6 and 7
-never change a project. **Step 8 does: a test run adds a copy of the timeline.**
+never change a project. **Step 8 does: a test run adds a copy of the timeline.
+Step 9 does too: a real run adds a bin and subclips.**
 
 - [Step 6: assistant page](#step-6-assistant-page)
 - [Step 7: TD inbox and library](#step-7-td-inbox-and-library)
 - [Fixes after steps 6 and 7](#fixes-after-steps-6-and-7)
 - [Step 8: test runs](#step-8-test-runs)
+- [Step 9: real runs](#step-9-real-runs)
 
 # Step 6: assistant page
 
@@ -243,3 +245,61 @@ marker.
 - [ ] As TD, a request shows the assistant's test. Test it yourself: both results are listed.
 - [ ] As Assistant, test a script from the library.
 - [ ] Do one test in French. The French is natural.
+
+# Step 9: real runs
+
+**The live tests were done in PREVIEW_TEST. The page was only tried with a fake Resolve.**
+
+On 2026-12-23, with Resolve 21.2.1, on a timeline of 24 fps (Claude):
+
+- The `endFrame` of a subclip is its last frame. The tool takes Out as the last frame included too, but
+  this was not checked in the real one. The end of a timeline clip and its source end are the frame
+  after the last one. Source frames count from 0, also for a file whose timecode does not start at
+  zero.
+- The frame numbers in the picture of a 23.976 fps camera file agree with the preview: 147 at In, 241
+  and 357 at the end of its two clips.
+- `one` made a subclip of 10 frames, with the right timecode, and nothing else changed. The undo
+  removed it with its bin, but left the bin `Master` open instead of the earlier one. The playhead had
+  also moved, for a reason that is not known. After a fix for the bin, a second try was clean: 585
+  values, none different, with the same bin and playhead.
+- `script` made the 5 subclips that were expected, in a new bin, and nothing else changed. A person
+  checked the first picture of each video subclip. Their undo was then clean.
+
+## Live tests, in this order
+
+Only in `PREVIEW_TEST`, and only after the owner of the project agreed. Save the project, and turn
+Live Save off. The open timeline needs an In and an Out, and between them:
+
+- a clip that crosses In, and one that crosses Out;
+- a camera file whose timecode does not start at zero;
+- a separate WAV sound file;
+- a clip with another frame rate than the timeline;
+- a clip with linked sound, and the sound alone of a video file;
+- if possible, a title, a multicam clip, a speed change, and a clip that is already a subclip.
+
+- [x] `python3 -m evaluation.live_real_run read`: changes nothing. Compare each answer with Resolve:
+      are In and Out right, and is the last frame included? Is the source start counted from 0 for the
+      file whose timecode does not start at zero?
+- [ ] Remove Out, and start `read` again: what is the answer?
+- [x] `python3 -m evaluation.live_real_run one`: one subclip of exactly 10 frames, then the undo. The
+      project is as before.
+- [x] `python3 -m evaluation.live_real_run script`: only the new bin and its subclips were added.
+- [ ] For each subclip, look at the first and the last image. They are the same pictures as on the
+      timeline, with the same source timecode. The WAV has the same sound and timecode.
+- [x] `python3 -m evaluation.live_real_run undo`: the project is as before.
+- [x] Then write the proof in `script_assistant/realrun_rules.py`.
+
+## On the page
+
+- [ ] Restart the page. `data/` has a new file, `requests-v3-backup.sqlite3`. Your requests are still
+      there.
+- [ ] As TD, put the subclip script in the library through the inbox, like any other script.
+- [ ] As Assistant, click "Run for real". The project, the timeline, the bin, the subclips and the
+      clips that will NOT be included are right, and easy to understand.
+- [ ] Without In or Out, nothing runs, and the page says why.
+- [ ] Move a clip after the preview, then confirm. Nothing runs, and the page says why.
+- [ ] Run it. The bin that was open is open again.
+- [ ] Cancel during a run. The page says what was added, and offers Undo.
+- [ ] Use a subclip in a timeline, then Undo. It refuses, and names the subclip.
+- [ ] Undo a run. Only its bin and its subclips are gone.
+- [ ] Do one run in French. The French is natural.

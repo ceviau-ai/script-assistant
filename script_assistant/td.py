@@ -20,6 +20,7 @@ from .ollama import ModelError
 from .page_text import PAGE
 from .station import Preview
 from .preview_report import view
+from .realrun_rules import adds_something
 from .refusal import NO_INDEX, Refusal
 from .store import CANCELLED, FAILED, RUN_BUSY, SENT, item_text
 from .writer import EXAMPLE_PATH
@@ -499,6 +500,8 @@ class Library(Desk):
             "review": None,
             "tests": self.app.trials.listing(user, item["script_id"], *(
                 [self._candidate(item).script_id] if user.role == TD else [])),
+            "reals": self.app.reals.listing(user, item["id"]),
+            "can_run": not item["withdrawn"] and adds_something(item["source"]),
         }
         if item["withdrawn"]:
             result["withdrawn"] = text["withdrawn_by"].format(
@@ -537,6 +540,13 @@ class Library(Desk):
                 raise Refusal(PAGE[user.language]["bad_state"])
             candidate = replace(candidate, script_id=item["script_id"])
         self._test(user, candidate, values)
+
+    def run(self, user, number, values):
+        """Prepare a real run: only of the current approved version, never of an edit."""
+        item = self._item(user, number)
+        if item["withdrawn"] or values.get("script") != item["script_id"]:
+            raise Refusal(PAGE[user.language]["bad_state"])
+        self.app.reals.start(user, item)
 
     def cancel(self, user, number, values):
         """Stop the preview that this user, or for an edit a TD, waits for."""

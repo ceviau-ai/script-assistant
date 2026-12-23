@@ -87,6 +87,7 @@ function previewCard(data, options) {
     el("dl.place", { title: data.timeline_detail }, data.place.map(([name, value]) =>
       el("div", null, el("dt", null, name + COLON), el("dd", null, value)))),
     options.warning ? el("p.box.warn", null, options.warning) : null,
+    data.subclips ? subclipsBox(data.subclips) : null,
     el("div.compare", null,
       el("div.asked", null, el("h3", null, options.asked || T.you_asked),
         el("p.quote", null, options.text)),
@@ -95,6 +96,21 @@ function previewCard(data, options) {
         data.changes.map(change),
         data.exit ? el("p.note", null, data.exit) : null)),
     el("p.soft", null, [data.assumed, data.valid, data.sent].filter(Boolean).join(" ")));
+}
+
+/** What a script that makes subclips leaves out, first, then every subclip with its timecode. */
+function subclipsBox(data) {
+  return el("div.stack.tight", null,
+    data.skipped.length ? el("div.box.danger", null, el("strong.big", null, data.skipped_title),
+      el("ul", null, data.skipped.map((clip) => el("li", null, el("strong", null, clip.name),
+        ` (${clip.place})${COLON} ${clip.why}`)))) : null,
+    data.warning ? el("p.box.warn", null, data.warning) : null,
+    data.all ? el("p.ok", null, `✓ ${data.all}`) : null,
+    data.range ? el("p.soft", null, data.range) : null,
+    data.clips.length ? el("details", { open: true }, el("summary", null, data.title),
+      el("ul.lines", null, data.clips.map((clip) => el("li", null, el("strong", null, clip.name),
+        ` · ${clip.times} · ${clip.frames}`,
+        clip.note ? el("p.note.flagged", null, `⚑ ${clip.note}`) : null)))) : null);
 }
 
 function change(data) {

@@ -14,8 +14,10 @@ from threading import Timer
 
 from .cancel import stoppable
 from .checker import check_script
+from .checker_rules import ADDS_MEDIA
 
 TIME_LIMIT = 60  # seconds
+LONG_LIMIT = 300  # seconds, for a script that makes subclips: it can read hundreds of clips
 TRIES = 2  # when Resolve does not answer at all
 PLACE_LIMIT = 15  # seconds, only to read which project and timeline are open
 CHILD = (sys.executable, "-m", "script_assistant.preview_child")
@@ -36,6 +38,7 @@ class Preview:
     timeline_id: str = None
     place: dict = field(default_factory=dict)  # start, playhead and frame rate
     changes: list = field(default_factory=list)
+    coverage: dict = None  # the clips between In and Out: see coverage.py
     uncertain: list = field(default_factory=list)
     said: list = field(default_factory=list)
     stop: dict = None
@@ -74,13 +77,17 @@ def module_paths(config):
             "library": str(library) if library and library.exists() else ""}
 
 
-def run_preview(config, index, source, request, limit=TIME_LIMIT, only_project=None, child=CHILD):
+def run_preview(config, index, source, request, limit=None, only_project=None, child=CHILD,
+                progress=lambda reads: None):
     """If Resolve does not answer in time, try once more: a preview changes nothing.
 
     A script that started and took too long is not run again.
-    child is only changed by the tests, to use a fake Resolve.
+    child is only changed by the tests, to use a fake Resolve. progress is given the number of
+    reads, from time to time.
     """
     text = source.decode("utf-8", "replace") if isinstance(source, bytes) else source
+    if limit is None:
+        limit = LONG_LIMIT if any(name in text for name in ADDS_MEDIA) else TIME_LIMIT
     refusals = check_script(source, index)
     if refusals:
         return Preview(request, now(), limit=limit, refusals=refusals)
@@ -88,7 +95,7 @@ def run_preview(config, index, source, request, limit=TIME_LIMIT, only_project=N
     for _ in range(TRIES):
         preview = Preview(request, now(), limit=limit)
         run_child({"source": text.lstrip("\ufeff"), "index": index, "only_project": only_project,
-                   **module_paths(config)}, preview, child)
+                   **module_paths(config)}, preview, child, progress)
         if not (preview.timed_out and preview.project_id is None):
             break
     return preview
@@ -101,7 +108,7 @@ def read_place(config, index, limit=PLACE_LIMIT, child=CHILD):
     return preview
 
 
-def run_child(job, preview, child):
+def run_child(job, preview, child, progress=lambda reads: None):
     """Run the job in its own process, and add what it says to the preview."""
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(
@@ -126,6 +133,8 @@ def run_child(job, preview, child):
                         event = json.loads(line)
                     except ValueError:  # cut by the time limit
                         continue
+                    if event["kind"] == "reading":
+                        progress(event["count"])
                     add_event(preview, event)
         finally:
             timer.cancel()
@@ -151,6 +160,8 @@ def add_event(preview, event):
         preview.place = {name: event[name] for name in ("start", "playhead", "rate")}
     elif kind == "change":
         preview.changes.append(event)
+    elif kind == "coverage":
+        preview.coverage = event
     elif kind == "uncertain":
         preview.uncertain.append(event)
     elif kind == "says":

@@ -3,10 +3,11 @@
 import re
 import textwrap
 
+from .checker_rules import ADDS_MEDIA
 from .preview_rules import danger
 from .preview_sentences import TRACKS, listed_objects, sentence
 from .preview_text import (
-    CURRENT, DANGER, FAILED, OBJECTS, STOPPED, TEXT, UNCERTAIN,
+    CURRENT, DANGER, FAILED, OBJECTS, STOPPED, SUBCLIPS, TEXT, UNCERTAIN,
 )
 
 OUTSIDE_SHOWN = 5  # positions listed
@@ -25,6 +26,7 @@ def make_report(preview, index, language, everything=False):
         lines += [part for reason in _reasons(preview, language)
                   for part in _wrap(reason, "!!  - ", "!!    ")]
         lines += ["!" * WIDTH]
+    lines += _subclip_lines(subclips_view(preview, language))
     for title, reasons in ((text["outside"], _outside(preview, language)),
                            (text["alone"], _alone(preview, language))):
         if reasons:
@@ -111,6 +113,9 @@ def _groups(changes, index, language):
     """The same call on several objects is shown once, with the list of objects."""
     groups = {}
     for change in changes:
+        if change["name"] in ADDS_MEDIA:  # one subclip each: hundreds of lines would hide the rest
+            groups.setdefault(change["name"], []).append(change)
+            continue
         key = (change["owner"], change["name"], str(change["args"]), str(change.get("into")),
                change.get("already"), change.get("playhead"), str(change.get("hidden")))
         groups.setdefault(key, []).append(change)
@@ -133,6 +138,18 @@ def describe(group, preview, index, language):
     if "into" in first:
         into = (f"{text['into']}: {_label(first['into'], language)}" if first["into"]
                 else text["into_unknown"])
+    if first.get("subclips"):
+        made = [subclip for change in group for subclip in change["subclips"]]
+        return {
+            "sentence": SUBCLIPS[language]["sentence"].format(count=len(made)),
+            "danger": "", "call": f"{first['owner']}.{first['name']}({', '.join(shown)})"
+                                  + (" ..." if len(group) > 1 else ""),
+            "lines": text["lines"].format(lines=", ".join(map(str, where))),
+            "times": text["times"].format(count=len(group)) if len(group) > 1 else "",
+            "description": re.split(r"(?<=\.)\s", description)[0] if description else "",
+            "on": [], "into": into, "notes": [],
+            "objects": [" · ".join((entry["name"], entry["times"], entry["frames"])) for entry in
+                        (_subclip(subclip, SUBCLIPS[language]) for subclip in made)]}
     return {
         "sentence": sentence(group, names, language),
         "danger": danger(first["name"], [_plain(arg) for arg in first["args"]]),
@@ -165,6 +182,7 @@ def view(preview, index, language):
                   [text["time"], preview.at]],
         "timeline_detail": place,
         "valid": text["valid"],
+        "subclips": subclips_view(preview, language) if ran else None,
         "warning": text["incomplete"] if preview.incomplete else "",
         "reasons": list(_reasons(preview, language)),
         "outside_title": text["outside"], "outside": _outside(preview, language),
@@ -450,6 +468,86 @@ def _marker_notes(change, preview, text):
     count = first + frame - now
     key = "at_playhead" if not count else "before_playhead" if count < 0 else "after_playhead"
     yield text[key].format(count=abs(count), seconds=abs(count) / rate, playhead=playhead)
+
+
+# --- Subclips --------------------------------------------------------------------------
+
+
+def timecodes(subclip):
+    """(first, last) source timecode and the number of frames. "" if it cannot be calculated."""
+    rate, tc = _rate(subclip["rate"]), subclip["tc"]
+    zero = _frames(tc, rate)
+    if type(subclip["start"]) is not int or type(subclip["end"]) is not int:
+        return "", "", None
+    count = subclip["end"] - subclip["start"] + 1
+    if zero is None:
+        return "", "", count
+    return (_timecode(zero + subclip["start"], rate, tc),
+            _timecode(zero + subclip["end"], rate, tc), count)
+
+
+def _subclip(subclip, text):
+    """Its name is not enough: several can have the same one."""
+    first, last, count = timecodes(subclip)
+    return {"name": subclip["name"] or "?",
+            "times": text["times"].format(first=first, last=last) if first else text["no_times"],
+            "frames": text["frames"].format(count="?" if count is None else count), "note": ""}
+
+
+def subclips_view(preview, language, done=None):
+    """What a script that makes subclips leaves out, then what it makes. None for other scripts.
+
+    done: after a real run, the numbers of the changes that were really made.
+    """
+    made = [(number, subclip) for number, change in enumerate(preview.changes)
+            for subclip in change.get("subclips", ())]
+    if not made and not preview.coverage:
+        return None
+    text, found = SUBCLIPS[language], preview.coverage
+    past = "" if done is None else "_done"
+    clips = []
+    for position, (number, subclip) in enumerate(made):
+        if done is not None and number not in done:
+            continue
+        clips.append(_subclip(subclip, text))
+        if found and position in found["sound_only"]:
+            clips[-1]["note"] = text["picture" + past]
+    result = {"range": "", "skipped_title": "", "skipped": [], "all": "", "warning": "",
+              "title": text["title" + past].format(count=len(clips)), "clips": clips}
+    if not found:
+        return {**result, "warning": text["not_checked"]}
+    result["range"] = text["range"].format(
+        first=_clock(found["first"], found["clock"]),
+        last=_clock(found["after"] - 1, found["clock"]))
+    for entry in found["skipped"]:
+        place = [_track({"track": track}, language) for track in entry["tracks"]]
+        result["skipped"].append({
+            "name": entry["name"] or TEXT[language]["unnamed"],
+            "place": ", ".join([*place, _clock(entry["start"], found["clock"])]),
+            "why": text["why"][entry["why"]]
+            + (f" ({entry['detail']})" if entry["detail"] else "")})
+    if found["skipped"]:
+        result["skipped_title"] = text["skipped" + past].format(count=len(found["skipped"]))
+    elif found["clips"] and len(clips) == len(made):  # not after a run that was stopped
+        result["all"] = text["none_skipped"].format(count=found["clips"])
+    return result
+
+
+def _subclip_lines(data):
+    if data is None:
+        return []
+    lines = [""]
+    if data["skipped"]:
+        lines += _wrap(data["skipped_title"], "!!! ")
+        for entry in data["skipped"]:
+            lines += _wrap(f"{entry['name']} ({entry['place']}): {entry['why']}", "!!! - ", "!!!   ")
+    lines += [line for part in (data["warning"], data["all"], data["range"]) if part
+              for line in _wrap(part, "  ")]
+    lines += _wrap(data["title"], "  ")
+    for clip in data["clips"]:
+        lines += _wrap(" · ".join(filter(None, (
+            clip["name"], clip["times"], clip["frames"], clip["note"]))), "  - ", "    ")
+    return lines
 
 
 def _dropped(timecode, rate):

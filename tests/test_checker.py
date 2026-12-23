@@ -41,6 +41,10 @@ class RenderOptions(TypedDict, total=False):
     TargetDir: str
 class NewOptions(TypedDict, total=False):
     ReportPath: str
+class MediaStorageItemInfo(TypedDict, total=False):
+    media: str
+    startFrame: int
+    endFrame: int
 class Resolve:
     EXPORT_EDL: float
     EXPORT_NONE: float
@@ -52,7 +56,10 @@ class Resolve:
     def ImportRenderPreset(self, presetPath: str) -> bool: ...
     def LoadUserPreferencesPreset(self, presetName: str) -> bool: ...
     def Fusion(self) -> Fusion: ...
+    def GetMediaStorage(self) -> MediaStorage: ...
 class Fusion: ...
+class MediaStorage:
+    def AddItemListToMediaPool(self, itemInfos: list[MediaStorageItemInfo]) -> list[MediaPoolItem]: ...
 class ProjectManager:
     def CreateProject(self, projectName: str, mediaLocationPath: str | None = None) -> Project | None: ...
     def GetCurrentProject(self) -> Project: ...
@@ -74,6 +81,9 @@ class Project:
     def SetRenderSettings(self, settings: RenderOptions) -> bool: ...
     def WriteReport(self, options: NewOptions) -> bool: ...
 class MediaPool:
+    def GetRootFolder(self) -> Folder: ...
+    def AddSubFolder(self, folder: Folder, name: str) -> Folder | None: ...
+    def SetCurrentFolder(self, folder: Folder) -> bool: ...
     def ExportMetadata(self, fileName: str) -> bool: ...
     def GetCurrentFolder(self) -> Folder: ...
     def AppendToTimeline(self, clipInfos: list[AppendClipInfo]) -> list[TimelineItem]: ...
@@ -257,6 +267,37 @@ TRICKS = {
 }
 
 
+# Where the file of a subclip can come from: {name: (code that makes "infos", accepted)}
+PATH = "path = clip.GetClipProperty('File Path')\n"
+MEDIA = {
+    "the path of a clip": (PATH + "infos = [{'media': path, 'startFrame': 0, 'endFrame': 9}]", True),
+    "added to a list": (PATH + "infos = []\ninfos.append({'media': path, 'startFrame': 1})", True),
+    "through a function and a pair": (
+        "def f(c):\n    return c.GetClipProperty('File Path'), 4\npath, a = f(clip)\n"
+        "infos = [{'media': p, 'startFrame': n} for p, n in [(path, a)]]", True),
+    "text": ("infos = [{'media': '/Volumes/A/x.mov'}]", False),
+    "text or a path": (PATH + "infos = [{'media': path or '/x.mov'}]", False),
+    "a path with more text": (PATH + "infos = [{'media': path + '/../x.mov'}]", False),
+    "a path in a new text": (PATH + "infos = [{'media': f'{path}'}]", False),
+    "part of a path": (PATH + "infos = [{'media': path[:9]}]", False),
+    "a changed path": (PATH + "infos = [{'media': path.replace('A', 'B')}]", False),
+    "another property": ("infos = [{'media': clip.GetClipProperty('Clip Name')}]", False),
+    "a property chosen by a variable": (
+        "n = 'File Path'\ninfos = [{'media': clip.GetClipProperty(n)}]", False),
+    "the name of a clip": ("infos = [{'media': clip.GetName()}]", False),
+    "replaced later": (PATH + "d = {'media': path}\nd['media'] = '/x'\ninfos = [d]", False),
+    "replaced by update": (PATH + "d = {'media': path}\nd.update({'media': '/x'})\ninfos = [d]", False),
+    "replaced by a merge": (PATH + "d = {'media': path}\nd |= {'media': '/x'}\ninfos = [d]", False),
+    "unpacked": (PATH + "infos = [{'media': path, **{'media': '/x'}}]", False),
+    "a key from a variable": (PATH + "k = 'media'\ninfos = [{'media': path, k: '/x'}]", False),
+    "a second file": (PATH + "infos = [{'media': path}, {'media': '/x'}]", False),
+    "added after a loop starts": (
+        PATH + "infos = [{'media': path}]\nfor i in range(2):\n    infos.append({'media': '/x'})", False),
+    "another key": (PATH + "infos = [{'media': path, 'folder': 1}]", False),
+}
+ADD = "\nstorage = resolve.GetMediaStorage()\nif not DRY_RUN:\n    storage.AddItemListToMediaPool({})\n"
+
+
 def found(refusals):
     return sorted(f"{refusal.rule}@{refusal.line}" for refusal in refusals)
 
@@ -290,6 +331,17 @@ class ScriptsTest(unittest.TestCase):
             with self.subTest(name):
                 refusals = check_script(START + code, self.index)
                 self.assertIn(rule, {refusal.rule for refusal in refusals})
+
+    def test_the_file_of_a_subclip(self):
+        """It is always one of a clip of the project, exactly as Resolve gave its path."""
+        for name, (code, accepted) in MEDIA.items():
+            with self.subTest(name):
+                refusals = check_script(START + code + ADD.format("infos"), self.index)
+                self.assertEqual({refusal.rule for refusal in refusals},
+                                 set() if accepted else {"media_path"})
+        for infos in ("['/Volumes/A']", "['/Volumes/A/x.mov']"):  # also an old call style
+            with self.subTest(infos):
+                self.assertTrue(check_script(START + ADD.format(infos), self.index))
 
     def test_named_arguments(self):
         """Resolve ignores them, so the message gives the exact call to write instead."""

@@ -1,5 +1,5 @@
 "use strict";
-// The library of approved scripts. One can be tested on a copy, but not run on the open timeline.
+// The library of approved scripts. One can be tested on a copy, or run for real if it only adds.
 
 const isTd = document.body.dataset.role === "td";
 let query = "";
@@ -98,6 +98,8 @@ function drawItem() {
     data.preview && !data.withdrawn ? el("div.stack", null,
       previewCard(data.preview, { text: `${data.name}\n${data.description}`,
         asked: T.should_do }), said(data.preview)) : null,
+    data.can_run || data.reals.length ? realCard(data.reals, data.can_run && !isBusy(data)
+      ? (control) => act("run", { script: data.script }, control) : null, () => page.draw()) : null,
     reviewTests(data, reviewing && review.edited ? review.script
       : data.withdrawn ? null : data.script),
     ...(reviewing ? reviewParts(data, review) : []),

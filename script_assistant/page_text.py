@@ -1,9 +1,10 @@
 """Text of the assistant page. In French, technical terms stay in English.
 
-The text of the TD inbox and the library is in td_text.py, and that of the test runs in
-testrun_text.py. Both are added at the end.
+The text of the TD inbox and the library is in td_text.py, that of the test runs in
+testrun_text.py, and that of the real runs in realrun_text.py. They are added at the end.
 """
 
+from .realrun_text import REAL_PAGE_TEXT
 from .td_text import TD_TEXT
 from .testrun_text import PAGE_TEXT
 
@@ -259,6 +260,6 @@ PAGE = {
     },
 }
 
-for _texts in (TD_TEXT, PAGE_TEXT):
+for _texts in (TD_TEXT, PAGE_TEXT, REAL_PAGE_TEXT):
     for _language, _text in _texts.items():
         PAGE[_language].update(_text)

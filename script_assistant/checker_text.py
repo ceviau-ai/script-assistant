@@ -94,6 +94,16 @@ RULES = {
                "footage.",
                "Remove this call. Export, or choose the render folder, by hand in Resolve."),
     },
+    "media_path": {
+        "fr": ("{name} reçoit un fichier qui ne vient pas d'un clip déjà dans le projet.",
+               "Donner une liste de dicts écrits dans le script, avec seulement \"media\", "
+               "\"startFrame\" et \"endFrame\". \"media\" doit être exactement "
+               "clip.GetClipProperty(\"File Path\"), sans changer ce texte."),
+        "en": ("{name} is given a file that does not come from a clip already in the project.",
+               "Give a list of dicts written in the script, with only \"media\", \"startFrame\" "
+               "and \"endFrame\". \"media\" must be exactly clip.GetClipProperty(\"File Path\"), "
+               "without changing that text."),
+    },
     "render": {
         "fr": ("{name} charge un preset de rendu, ajoute un render job ou lance un rendu.",
                "Retirer cet appel. Les rendus se préparent et se lancent à la main dans Resolve."),

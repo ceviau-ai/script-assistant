@@ -32,11 +32,11 @@ from .td import MAX_CODE, MAX_DESCRIPTION, MAX_NAME
 WEB_DIR = Path(__file__).resolve().parent / "web"
 FILES = {"/common.js": "text/javascript", "/app.js": "text/javascript",
          "/review.js": "text/javascript", "/inbox.js": "text/javascript",
-         "/library.js": "text/javascript", "/tests.js": "text/javascript", "/style.css": "text/css"}
+         "/library.js": "text/javascript", "/real.js": "text/javascript", "/tests.js": "text/javascript", "/style.css": "text/css"}
 PAGES = {  # and their scripts
     "/": ("common.js", "tests.js", "app.js"),
     "/inbox": ("common.js", "tests.js", "review.js", "inbox.js"),
-    "/library": ("common.js", "tests.js", "review.js", "library.js"),
+    "/library": ("common.js", "tests.js", "real.js", "review.js", "library.js"),
 }
 MAX_BODY = 64 * 1024  # bytes
 # The page loads nothing from elsewhere, and no other page can show it in a frame.
@@ -221,6 +221,11 @@ def create_server(config, assistant=Assistant):
                 getattr(assistant.trials, match[2])(self.user, int(match[1]), values)
                 self.send_json({})
                 return
+            match = re.fullmatch(r"/api/real/(\d{1,15})/(confirm|cancel|recover|undo)", path)
+            if match:
+                getattr(assistant.reals, match[2])(self.user, int(match[1]), values)
+                self.send_json({})
+                return
             if path == "/api/requests":
                 number = assistant.create(self.user, values)
             else:
@@ -242,7 +247,8 @@ def create_server(config, assistant=Assistant):
                       "preview": desk.preview, "approve": desk.approve, "cancel": desk.cancel,
                       "test": desk.test}
             own = {"reject": desk.reject} if place == "inbox" else {
-                "withdraw": desk.withdraw, "code": desk.code, "try": desk.try_out}
+                "withdraw": desk.withdraw, "code": desk.code, "try": desk.try_out,
+                "run": desk.run}
             action = {**shared, **own}.get(name)
             if not action:
                 self.send_error(404)

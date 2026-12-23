@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from .preview import now
 
 DATABASE_NAME = "requests.sqlite3"
-VERSION = 3
+VERSION = 4
 
 QUESTION = "question"  # waits for the answer to the "clip" question
 SEVERAL = "several"  # several tasks in one request: they must be sent one at a time
@@ -43,6 +43,11 @@ RUNNING = "running"
 TEST_BUSY = (QUEUED, RUNNING)
 RUN, FINISH, DELETE = "run", "finish", "delete"  # what is done, or was done last
 THERE, KEPT, DELETED, GONE = "there", "kept", "deleted", "gone"  # the copy
+
+# A real run. It uses the same statuses, and WAITING: its preview must be confirmed.
+WAITING = "waiting"
+PREPARE, UNDO = "prepare", "undo"  # and RUN, FINISH
+UNDONE = "undone"  # or GONE
 
 SCHEMA = """
 CREATE TABLE requests (
@@ -184,6 +189,43 @@ CREATE TABLE test_runs (
 CREATE INDEX test_runs_of_script ON test_runs (script_id, id);
 """
 
+# What version 4 adds. It is also the log of what was really added to a project, and undone.
+REAL_SCHEMA = """
+CREATE TABLE real_runs (
+    id INTEGER PRIMARY KEY,
+    item_id INTEGER NOT NULL REFERENCES items,
+    version_id INTEGER NOT NULL REFERENCES versions,
+    script_id INTEGER NOT NULL REFERENCES scripts,
+    user_id TEXT NOT NULL,
+    user_name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created TEXT NOT NULL,
+    updated TEXT NOT NULL,
+    confirmed TEXT NOT NULL DEFAULT '',  -- when, or '' if it never was
+    status TEXT NOT NULL,
+    action TEXT NOT NULL,                -- prepare, run, finish or undo
+    phase TEXT NOT NULL DEFAULT '',
+    done INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    low_memory TEXT NOT NULL DEFAULT '', -- percent of free memory, if it was low
+    project TEXT,
+    project_id TEXT,
+    timeline TEXT,
+    bin_name TEXT NOT NULL DEFAULT '',
+    changed INTEGER NOT NULL DEFAULT 0,  -- something was sent to Resolve
+    added INTEGER NOT NULL DEFAULT 0,    -- how many subclips were made
+    undone TEXT NOT NULL DEFAULT '',     -- '', undone or gone
+    undone_time TEXT NOT NULL DEFAULT '',
+    undone_by TEXT NOT NULL DEFAULT '',
+    question TEXT NOT NULL DEFAULT '',   -- why the undo stopped: used or edited since
+    data TEXT NOT NULL DEFAULT '',       -- a RealRun, without its first snapshot
+    before TEXT NOT NULL DEFAULT ''      -- that snapshot, only until the comparison is made
+);
+CREATE INDEX real_runs_of_item ON real_runs (item_id, id);
+"""
+
 
 class StoreError(Exception):
     pass
@@ -215,7 +257,7 @@ class Store:
             if version != VERSION:
                 database.executescript(
                     f"BEGIN IMMEDIATE; "
-                    f"{' '.join((SCHEMA, LIBRARY_SCHEMA, TEST_SCHEMA)[version:])} "
+                    f"{' '.join((SCHEMA, LIBRARY_SCHEMA, TEST_SCHEMA, REAL_SCHEMA)[version:])} "
                     f"PRAGMA user_version = {VERSION}; COMMIT;")
 
     def _backup(self, database, version):
@@ -263,6 +305,11 @@ class Store:
             database.execute(
                 "UPDATE test_runs SET status = CASE WHEN action = 'delete' THEN ? "
                 "WHEN copy != '' THEN ? ELSE ? END, error = 'interrupted' "
+                "WHERE status IN (?, ?)", (DONE, INTERRUPTED, FAILED, *TEST_BUSY))
+            # Only a real run that had started to add something has something to compare.
+            database.execute(
+                "UPDATE real_runs SET status = CASE WHEN action = 'undo' THEN ? "
+                "WHEN changed THEN ? ELSE ? END, error = 'interrupted' "
                 "WHERE status IN (?, ?)", (DONE, INTERRUPTED, FAILED, *TEST_BUSY))
 
     def create(self, user, text, clip, status, replaces=None, error=""):
@@ -379,7 +426,11 @@ class Store:
             "ORDER BY id DESC LIMIT ?", *script_ids, user_id, user_id, limit)
 
     def test_is_busy(self):
-        return self._one("SELECT 1 FROM test_runs WHERE status IN (?, ?)", *TEST_BUSY) is not None
+        """Is a test run or a real run using Resolve, or about to?"""
+        return self._one(
+            "SELECT 1 FROM test_runs WHERE status IN (?, ?) "
+            "UNION ALL SELECT 1 FROM real_runs WHERE status IN (?, ?)",
+            *TEST_BUSY, *TEST_BUSY) is not None
 
     def move_test(self, number, expected, status, **values):
         values = {"status": status, "updated": now(), **values}
@@ -389,6 +440,40 @@ class Store:
             return database.execute(
                 f"UPDATE test_runs SET {names} WHERE id = ? AND status IN ({marks})",
                 (*values.values(), number, *expected)).rowcount == 1
+
+    # --- Real runs -----------------------------------------------------------------------
+
+    def add_real(self, item, user):
+        """item is a row of item(): the current approved version."""
+        with self._open() as database:
+            return database.execute(
+                "INSERT INTO real_runs (item_id, version_id, script_id, user_id, user_name, text, "
+                "created, updated, status, action) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (item["id"], item["version_id"], item["script_id"], user.id, user.name,
+                 item["name"], now(), now(), QUEUED, PREPARE)).lastrowid
+
+    def real(self, number):
+        return self._one("SELECT * FROM real_runs WHERE id = ?", number)
+
+    def reals(self, item_id, user_id=None, limit=10):
+        """The real runs of a script of the library, newest first: of one user, or of everyone."""
+        return self._all("SELECT * FROM real_runs WHERE item_id = ? AND (? IS NULL OR user_id = ?) "
+                         "ORDER BY id DESC LIMIT ?", item_id, user_id, user_id, limit)
+
+    def move_real(self, number, expected, status, **values):
+        values = {"status": status, "updated": now(), **values}
+        names = ", ".join(f"{name} = ?" for name in values)
+        marks = ", ".join("?" * len(expected))
+        with self._open() as database:
+            return database.execute(
+                f"UPDATE real_runs SET {names} WHERE id = ? AND status IN ({marks})",
+                (*values.values(), number, *expected)).rowcount == 1
+
+    def is_current(self, row):
+        """Is the script of this real run still the approved version, and not withdrawn?"""
+        item = self.item(row["item_id"])
+        return item is not None and not item["withdrawn"] \
+            and item["version_id"] == row["version_id"]
 
     # --- TD inbox ------------------------------------------------------------------------
 

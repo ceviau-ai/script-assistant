@@ -179,6 +179,8 @@ SENTENCES = {
     "RemoveFromColorGroup": ("Enlève {on} de son color group", "Removes {on} from its color group"),
     # Media Pool
     "AddSubFolder": ("Crée le bin {1} dans {0}", "Creates the bin {1} in {0}"),
+    "AddItemListToMediaPool": ("Ajoute des médias dans le bin ouvert",
+                               "Adds media to the open bin"),
     "SetCurrentFolder": ("Ouvre {0}", "Opens {0}"),
     "DeleteFolders": ("Supprime {0}, avec leur contenu", "Deletes {0}, with their contents"),
     "MoveFolders": ("Déplace {0} vers {1}", "Moves {0} to {1}"),

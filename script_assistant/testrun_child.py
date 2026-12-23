@@ -30,24 +30,29 @@ TOOL = {
     "delete": {("Project", "SetCurrentTimeline"), ("MediaPool", "DeleteTimelines"),
                ("Timeline", "SetCurrentTimecode")},
 }
+TICK = 0.3  # seconds between two messages about the progress
 SETTLE = 2  # seconds for Resolve to lower the usage counts after a deletion
 
 
 class RunGate(Gate):
     """Sends the reviewed changes to Resolve, and only on the copy."""
 
+    tools = TOOL
+
     def __init__(self, index, emit, halt, kind, throwaway=False, cancelled=lambda: False):
         super().__init__(index, emit, halt)
-        self.tool = TOOL[kind]
+        self.tool = self.tools[kind]
         self.throwaway, self.cancelled = throwaway, cancelled
         self.permit = None  # the one change that send() may make now
+        self.holding = False  # a cancel waits
         self.home = None  # (project, copy), once the script can run
         self.clips = set()  # unique IDs of the clips of the copy
         self.shared = False  # the clips of the copy have the same IDs as the original's
 
     def send(self, thing, name, args):
         """Still the only place that calls Resolve."""
-        if self.permit is None and self.cancelled():  # never between "sent" and the change
+        # Never between "sent" and the change, nor before what was made is known
+        if self.permit is None and not self.holding and self.cancelled():
             self.stop("cancelled")
         if name in READ_ONLY.get(thing._owner, ()):
             return super().send(thing, name, args)
@@ -70,22 +75,18 @@ class RunGate(Gate):
     def read(self, thing, name, args):
         """Every change was really made, so an answer is never out of date."""
         real = [self.unwrap(arg) for arg in args]
-        return self.wrap(self.send(thing, name, real), self.returns(thing._owner, name),
-                         (thing, name, args, 0))
+        return self.footage(thing, name, args, self.wrap(
+            self.send(thing, name, real), self.returns(thing._owner, name),
+            (thing, name, args, 0)))
 
     def change(self, thing, name, args):
         full_name = f"{thing._owner}.{name}"
         if self.recorded >= MAX_CHANGES:
             self.stop("too_many", count=MAX_CHANGES)
-        if not allowed(thing._owner, name, self.throwaway):
-            self.stop("not_allowed", change=full_name)
-        if not self.throwaway and ripple(thing._owner, name, [self.show(arg) for arg in args]):
-            self.stop("ripple")
-        for item in [thing, *self.things(args)]:
-            if not self.in_copy(item, thing._owner, name):
-                self.stop("other_timeline", change=full_name)
+        self.check_change(thing, name, args)
         self.timelines.clear()  # an earlier change can have moved the end
         event = self.describe(thing, name, args)
+        self.check_event(event)
         if self.home is None or self.where() != self.home:  # last, just before the change
             self.stop("place_changed", change=full_name)
         number = self.recorded
@@ -101,11 +102,32 @@ class RunGate(Gate):
         refused = value is None or value is False or value == []
         self.emit({"kind": "result", "number": number, "state": "refused" if refused else "done"})
         result = self.wrap(value, self.returns(thing._owner, name), (thing, name, args, 0))
-        if name == "AppendToTimeline" and not refused:
+        if not refused:
+            self.holding = True
+            self.check_result(thing, name, event, result)
+            self.holding = False
+        return result
+
+    def check_change(self, thing, name, args):
+        """Stop if this change is not allowed. Nothing was sent yet."""
+        full_name = f"{thing._owner}.{name}"
+        if not allowed(thing._owner, name, self.throwaway):
+            self.stop("not_allowed", change=full_name)
+        if not self.throwaway and ripple(thing._owner, name, [self.show(arg) for arg in args]):
+            self.stop("ripple")
+        for item in [thing, *self.things(args)]:
+            if not self.in_copy(item, thing._owner, name):
+                self.stop("other_timeline", change=full_name)
+
+    def check_event(self, event):
+        """The same, once the change is described."""
+
+    def check_result(self, thing, name, event, result):
+        """Stop if a change that was made is not where it should be."""
+        if name == "AppendToTimeline":
             self.refresh()
             if any(self.id(item) not in self.clips for item in self.things(result)):
-                self.stop("wrong_place", change=full_name)
-        return result
+                self.stop("wrong_place", change=f"{thing._owner}.{name}")
 
     def in_copy(self, item, owner, name):
         """Is this object part of the copy? A bin clip can only be a source to append."""
@@ -169,6 +191,18 @@ class RunGate(Gate):
         return result
 
 
+def ticker(emit):
+    """Send the progress, but not for every clip."""
+    last = 0
+
+    def tick(done, total):
+        nonlocal last
+        if done == total or time.monotonic() - last > TICK:
+            last = time.monotonic()
+            emit({"kind": "progress", "done": done, "total": total})
+    return tick
+
+
 def run(job, gate, resolve, emit):
     """Duplicate the timeline and run the script on the copy."""
     def fail(code):
@@ -181,7 +215,7 @@ def run(job, gate, resolve, emit):
 
     def ticking(phase):
         emit({"kind": "phase", "phase": phase})
-        return lambda done, total: emit({"kind": "progress", "done": done, "total": total})
+        return ticker(emit)
 
     before = read_rest(gate, gate.project(), tick=ticking("reading"))
     emit({"kind": "before", "snapshot": before})
@@ -275,8 +309,7 @@ def finish(job, gate, resolve, emit):
     if copy:
         emit({"kind": "copy_after", "snapshot": read_copy(gate, copy)})
     emit({"kind": "after", "snapshot": read_rest(
-        gate, project, copy_id,
-        lambda done, total: emit({"kind": "progress", "done": done, "total": total}))})
+        gate, project, copy_id, ticker(emit))})
     emit({"kind": "end", **gate.counts()})
 
 
@@ -354,7 +387,8 @@ def run_job(job, emit, connect, halt, cancelled=lambda: False):
     JOBS[kind](job, gate, resolve, emit)
 
 
-def main(connect=connect):
+def main(connect=connect, run_job=run_job):
+    """run_job is another one for a real run: see realrun_child.py."""
     asked = []  # a cancel only takes effect between two calls to Resolve, never inside one
     signal.signal(signal.SIGTERM, lambda *_: asked.append(True))
     job = json.loads(sys.stdin.buffer.read().decode("utf-8"))

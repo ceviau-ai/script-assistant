@@ -102,8 +102,8 @@ TD_TEXT = {
         "current_version": "actuelle",
         "versions": "Versions",
         "library_note": "Un script approuvé peut être faux pour votre projet : faites toujours une "
-                        "preview. On peut le tester sur une copie, pas encore le lancer sur la "
-                        "timeline ouverte.",
+                        "preview. On peut le tester sur une copie. S'il ajoute seulement au "
+                        "projet, on peut aussi le lancer pour de vrai.",
         "should_do": "Ce que le script doit faire",
         "preview_here": "Faire la preview dans le projet ouvert",
         "withdraw": "Retirer",
@@ -221,7 +221,8 @@ TD_TEXT = {
         "current_version": "current",
         "versions": "Versions",
         "library_note": "An approved script can be wrong for your project: always preview it. "
-                        "It can be tested on a copy, but not run on the open timeline yet.",
+                        "It can be tested on a copy. If it only adds to the project, it can also be "
+                        "run for real.",
         "should_do": "What the script should do",
         "preview_here": "Preview in the open project",
         "withdraw": "Withdraw",

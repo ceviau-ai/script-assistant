@@ -28,11 +28,11 @@ import warnings
 from dataclasses import dataclass
 
 from .checker_rules import (
-    ALWAYS_THERE, CHOOSES_OUTPUT, CLASS_METHODS, DATA_ATTRIBUTES, DATA_METHODS, DRY_RUN,
-    EXCEPTIONS, EXPORT_PREFIX, FOLDER_ARGUMENT, LOADS_SETTINGS, MODULES, NEEDS_PROJECT,
-    PATH_ARGUMENT, PATH_SETTINGS, READ_FUNCTIONS, READ_PREFIXES, READS_PATH, REFUSED_BUILTINS,
-    REFUSED_MODULES, RENDERS, REPLACEMENTS, RESOLVE_MODULE, SAFE_SETTINGS, SETS_SETTINGS,
-    UNCLEAR_SETTINGS, USES_NETWORK, WRITES_MEDIA,
+    ADDS_MEDIA, ALWAYS_THERE, CHOOSES_OUTPUT, CLASS_METHODS, DATA_ATTRIBUTES, DATA_METHODS,
+    DRY_RUN, EXCEPTIONS, EXPORT_PREFIX, FOLDER_ARGUMENT, LOADS_SETTINGS, MEDIA_ITEM_KEYS, MODULES,
+    NEEDS_PROJECT, PATH_ARGUMENT, PATH_SETTINGS, READ_FUNCTIONS, READ_PREFIXES, READS_PATH,
+    REFUSED_BUILTINS, REFUSED_MODULES, RENDERS, REPLACEMENTS, RESOLVE_MODULE, SAFE_SETTINGS,
+    SETS_SETTINGS, UNCLEAR_SETTINGS, USES_NETWORK, WRITES_MEDIA,
 )
 from .checker_text import HINTS, WHY, message, phrase
 
@@ -41,7 +41,8 @@ MAX_PASSES = 25
 
 NONE, NUM, STR, BOOL, DATA = ("none",), ("num",), ("str",), ("bool",), ("data",)
 DRY, NOT_DRY, POISON = ("dry",), ("notdry",), ("poison",)
-PLAIN = {NONE, NUM, STR, BOOL, DATA, DRY, NOT_DRY}
+FOOTAGE = ("data", "file path of a clip")  # exactly as Resolve gave it: any operation loses it
+PLAIN = {NONE, NUM, STR, BOOL, DATA, DRY, NOT_DRY, FOOTAGE}
 EMPTY = frozenset()
 UNWRITTEN = frozenset({None})  # a dict key that is not written directly in the script
 CONTAINERS = ("list", "tuple", "dict")
@@ -243,11 +244,11 @@ class _Checker:
     # --- Containers ------------------------------------------------------------
 
     def container(self, kind, node, items=EMPTY, keys=EMPTY, fields=None, part="",
-                  names=UNWRITTEN):
+                  names=UNWRITTEN, media=None):
         """A container made at this place. Its cell only ever gains atoms."""
         cell = (self.frame.stack, node.lineno, node.col_offset, type(node).__name__, kind, part)
         content = self.cells.setdefault(cell, {
-            "items": EMPTY, "keys": EMPTY, "fields": None, "names": EMPTY})
+            "items": EMPTY, "keys": EMPTY, "fields": None, "names": EMPTY, "media": EMPTY})
         if fields is not None and content["fields"] is None:
             content["fields"] = [EMPTY] * len(fields)
             self.cells_changed = True
@@ -257,12 +258,20 @@ class _Checker:
                 self.cells_changed = True
             items |= atoms
         atom = (kind, cell)
-        self.put(atom, items, keys, names)
+        self.put(atom, items, keys, names, media)
         return frozenset({atom})
 
-    def put(self, atom, items, keys=EMPTY, names=UNWRITTEN):
-        """names: the keys as written in the script. If not given, they count as unwritten."""
+    def put(self, atom, items, keys=EMPTY, names=UNWRITTEN, media=None):
+        """names: the keys as written in the script. If not given, they count as unwritten.
+
+        media: what the key "media" can hold. If not given, any of the items.
+        """
         content = self.cells[atom[1]]
+        if media is None:
+            media = items if names & {None, "media"} else EMPTY
+        if not media <= content["media"]:
+            content["media"] |= media
+            self.cells_changed = True
         if not names <= content["names"]:
             content["names"] |= names
             self.cells_changed = True
@@ -758,17 +767,20 @@ class _Checker:
         return self.container("tuple", node, fields=[self.value(e, state) for e in node.elts])
 
     def of_Dict(self, node, state):
-        items, keys, names = EMPTY, EMPTY, EMPTY
+        items, keys, names, media = EMPTY, EMPTY, EMPTY, EMPTY
         for key, value in zip(node.keys, node.values):
             atoms = self.value(value, state)
-            names |= self.names_in(atoms) if key is None else _written(key)
+            written = self.names_in(atoms) if key is None else _written(key)
+            names |= written
             if key is None:  # {**other}
                 more, atoms = self.dict_parts(atoms, value)[::-1]
                 keys |= more
             else:
                 keys |= self.value(key, state)
             items |= atoms
-        return self.container("dict", node, items, keys, names=names)
+            if written & {None, "media"}:
+                media |= atoms
+        return self.container("dict", node, items, keys, names=names, media=media)
 
     def names_in(self, atoms):
         """Keys of a dict as written in the script, with None if some are not."""
@@ -1432,6 +1444,8 @@ class _Checker:
         if len(given) >= FOLDER_ARGUMENT.get(name, 99):
             argument = _code(node.args[FOLDER_ARGUMENT[name] - 1])
             self.refuse(node, "setting_path", code=f"{full_name}(..., {argument})")
+        if name in ADDS_MEDIA and given:
+            self.check_media(node, full_name, given[0])
         if name in SETS_SETTINGS and given:
             self.check_settings(node, full_name, given[0])
         if not (name.startswith(READ_PREFIXES) or name in READ_FUNCTIONS):
@@ -1439,6 +1453,8 @@ class _Checker:
         if name.startswith("Delete"):
             self.forget_deleted(node, state)
 
+        if full_name == "MediaPoolItem.GetClipProperty" and _constants(node.args) == ["File Path"]:
+            return frozenset({FOOTAGE})
         result = self.parse_type(signature["returns"], node) if signature["returns"] else (
             frozenset({DATA}))
         returned = {atom[1] for atom in result if atom[0] == "obj"}
@@ -1492,6 +1508,17 @@ class _Checker:
                 self.unclear_setting(node, setting, "unclear_setting")
             elif setting not in SAFE_SETTINGS:
                 self.unclear_setting(node, setting, "unknown_setting")
+
+    def check_media(self, node, full_name, atoms):
+        """The files must be those of clips of the project, exactly as Resolve gave the path."""
+        for atom in atoms:
+            items = self.cells[atom[1]]["items"] if atom[0] in ("list", "tuple") else {atom}
+            for item in items:
+                content = self.cells[item[1]] if item[0] == "dict" else None
+                if content is None or not content["names"] <= MEDIA_ITEM_KEYS \
+                        or not content["media"] <= {FOOTAGE}:
+                    self.refuse(node, "media_path", name=full_name)
+                    return
 
     def check_signature(self, node, function, full_name, given):
         """Return the signature that this call follows, or None if it was refused."""

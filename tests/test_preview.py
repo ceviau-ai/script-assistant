@@ -624,7 +624,7 @@ main(fake_resolve.connect)
                         mock.patch.object(command_line, "index_state", return_value="current"), \
                         mock.patch.object(command_line, "make_room") as make_room, \
                         mock.patch("script_assistant.preview.run_preview.__defaults__",
-                                   (60, None, CHILD)), \
+                                   (None, None, CHILD, lambda reads: None)), \
                         contextlib.redirect_stdout(output):
                     try:
                         command_line.main()

@@ -12,7 +12,8 @@ import sys
 import time
 from pathlib import Path
 
-from script_assistant import testrun_rules
+from script_assistant import realrun_rules, testrun_rules
+from script_assistant.preview_report import _frames, _timecode
 
 STUB = '''
 class MarkerInfo(TypedDict, total=False):
@@ -32,7 +33,19 @@ class Resolve:
     def GetProjectManager(self) -> ProjectManager: ...
     def GetCurrentProject(self) -> Project: ...
     def GetMediaPool(self) -> MediaPool: ...
+    def GetMediaStorage(self) -> MediaStorage: ...
     def OpenPage(self, pageName: str) -> bool: ...
+class MarkInOut(TypedDict, total=False):
+    video: dict
+    audio: dict
+class SpeedOptions(TypedDict, total=False):
+    Percentage: float
+class MediaStorageItemInfo(TypedDict, total=False):
+    media: str
+    startFrame: int
+    endFrame: int
+class MediaStorage:
+    def AddItemListToMediaPool(self, itemInfos: list[MediaStorageItemInfo]) -> list[MediaPoolItem]: ...
 class ProjectManager:
     def GetCurrentProject(self) -> Project: ...
     def SaveProject(self) -> bool: ...
@@ -50,6 +63,8 @@ class MediaPool:
     def GetRootFolder(self) -> Folder: ...
     def GetCurrentFolder(self) -> Folder: ...
     def AddSubFolder(self, folder: Folder, name: str) -> Folder | None: ...
+    def SetCurrentFolder(self, folder: Folder) -> bool: ...
+    def DeleteFolders(self, subfolders: list[Folder]) -> bool: ...
     def AppendToTimeline(self, clipInfos: list[AppendClipInfo]) -> list[TimelineItem]: ...
     def DeleteTimelines(self, timelines: list[Timeline]) -> bool: ...
     def DeleteClips(self, clips: list[MediaPoolItem]) -> bool: ...
@@ -95,11 +110,16 @@ class Timeline:
     def GetStartFrame(self) -> int: ...
     def GetEndFrame(self) -> int: ...
     def GetSettings(self) -> dict: ...
+    def GetMarkInOut(self) -> MarkInOut: ...
     def GetMarkers(self) -> dict[int, MarkerInfo]: ...
     def AddMarker(self, frameId: int, color: str, name: str, note: str, duration: int,
                   customData: str | None = None) -> bool: ...
     def DuplicateTimeline(self, timelineName: str) -> Timeline: ...
 class TimelineItem:
+    def GetType(self) -> str: ...
+    def GetSpeed(self) -> SpeedOptions: ...
+    def GetSourceStartFrame(self) -> int: ...
+    def GetSourceEndFrame(self) -> int: ...
     def GetName(self) -> str: ...
     def GetUniqueId(self) -> str: ...
     def GetStart(self) -> float: ...
@@ -161,12 +181,74 @@ def new_state(name="PREVIEW_TEST"):
         ]}
 
 
+RUSHES = {  # {clip: (name, type, start timecode, frame rate, frames, online status)}
+    "f1": ("A_010.mov", "Video + Audio", "10:00:00:00", "24", 2400, "Online"),
+    "f2": ("B_020.mov", "Video", "00:00:00:00", "25", 2500, "Online"),
+    "f3": ("SOUND_1.wav", "Audio", "09:59:50:00", "24", 4800, "Online"),
+    "f4": ("Multi 1", "Multicam", "10:00:00:00", "24", 2400, ""),
+    "f5": ("Scene 1", "Compound", "01:00:00:00", "24", 240, ""),
+    "f6": ("C_030.mov", "Video + Audio", "10:00:00:00", "24", 2400, "Offline"),
+}
+WITHOUT_PATH = ("f4", "f5")
+
+
+def part(number, start, end, source, first=0, linked=(), **values):
+    """A clip of the timeline that uses its source from frame first. Its rate is 24."""
+    rate = float(RUSHES[source][3]) if source in RUSHES else 24
+    return {**_clip(number, RUSHES[source][0] if source in RUSHES else "Title", start, end, source,
+                    list(linked)),
+            "from": first, "to": first + round((end - start) * rate / 24), **values}
+
+
+def cut_state(video, audio=(), marks=(100, 299)):
+    """A project whose open timeline has these clips on V1, V2... and A1, A2..., and In and Out.
+
+    The timeline starts at frame 86400. In and Out count from there, and Out is included.
+    """
+    state = new_state()
+    state["clips"].update({
+        number: {"name": name, "color": "", "flags": [], "usage": 1, "type": kind, "tc": tc,
+                 "fps": rate, "frames": frames, "online": online,
+                 "path": "" if number in WITHOUT_PATH else f"/Volumes/Footage/{name}"}
+        for number, (name, kind, tc, rate, frames, online) in RUSHES.items()})
+    state["bins"]["b1"]["clips"] += list(RUSHES)
+    state["timelines"][0]["tracks"] = {
+        "video": [_track(f"Video {n}", *clips) for n, clips in enumerate(video, 1)],
+        "audio": [_track(f"Audio {n}", *clips) for n, clips in enumerate(audio, 1)], "subtitle": []}
+    state["timelines"][0]["marks"] = marks and {
+        kind: {"in": marks[0], "out": marks[1]} for kind in ("video", "audio")}
+    return state
+
+
+def large_state(count=500):
+    """count clips of picture with linked sound, one after the other, all between In and Out."""
+    video, audio = [], []
+    for n in range(count):
+        start, first = 86400 + n * 4, n * 4 % 2000
+        video.append(part(f"v{n}", start, start + 4, "f1", first, [f"a{n}"]))
+        audio.append(part(f"a{n}", start, start + 4, "f1", first, [f"v{n}"]))
+    state = cut_state([video], [audio], (0, count * 4 - 1))
+    state["clips"]["f1"]["frames"] = 100000
+    for n, clip in enumerate(video + audio):  # each part is used once
+        clip["from"], clip["to"] = n % count * 4, n % count * 4 + 4
+    return state
+
+
 class Studio:
     def __init__(self, path):
         self.path = Path(path)
+        self.kept, self.stamp = None, None
 
     def load(self):
         return json.loads(self.path.read_text(encoding="utf-8"))
+
+    def look(self):
+        """The same for a read, without reading a file that did not change: much faster."""
+        found = self.path.stat()
+        stamp = found.st_ino, found.st_mtime_ns
+        if self.stamp != stamp:
+            self.kept, self.stamp = self.load(), stamp
+        return self.kept
 
     def save(self, state):
         # Another process can read it at any time.
@@ -186,19 +268,23 @@ class Handle:
 
     def __getattr__(self, name):
         def call(*args):
-            state = self._studio.load()
-            before = json.dumps(state)
+            reads = name.startswith("Get")
+            state = self._studio.look() if reads else self._studio.load()
+            before = None if reads else json.dumps(state)
             fault = state["faults"]
             if fault.get("raise") == name:
                 raise RuntimeError("Resolve failed")
-            if fault.get("hang_before") == name:
+            if fault.get("hang_before") == name and fault.get("hang_after_adding", 0) in (
+                    0, sum(entry.endswith("AddItemListToMediaPool") for entry in state["log"])) \
+                    and state.get("folder", "b1") != "b1" * bool(fault.get("hang_after_adding")):
                 time.sleep(60)
             answer = getattr(Actions(self._studio, state), f"{self._owner}_{name}")(
                 self._number, *args)
-            if json.dumps(state) != before:
+            if not reads and json.dumps(state) != before:
                 state["log"].append(f"{self._owner}.{name}")
                 done = len([entry for entry in state["log"] if entry.split(".")[1] in (
-                    "AddMarker", "SetClipColor", "SetTrackName", "DeleteClips")])
+                    "AddMarker", "SetClipColor", "SetTrackName", "DeleteClips",
+                    "AddItemListToMediaPool")])
                 if fault.get("someone_switches_after") == done and name != "SetCurrentTimeline":
                     state["current"] = "t2"
                 self._studio.save(state)
@@ -280,7 +366,63 @@ class Actions:
         return self.handle("Folder", "b0")
 
     def MediaPool_GetCurrentFolder(self, _):
-        return self.handle("Folder", "b1")
+        return self.handle("Folder", self.state.get("folder", "b1"))
+
+    def MediaPool_SetCurrentFolder(self, _, folder):
+        if self.fault("cannot_open_bin") != folder._number:
+            self.state["folder"] = folder._number
+        return True
+
+    def MediaPool_AddSubFolder(self, _, parent, name):
+        number = self.new("b")
+        self.state["bins"][number] = {"name": name, "clips": [], "bins": []}
+        self.state["bins"][parent._number]["bins"].append(number)
+        self.state["folder"] = number  # as in the real Resolve
+        return self.handle("Folder", number)
+
+    def MediaPool_DeleteFolders(self, _, folders):
+        for folder in folders:
+            for clip in self.state["bins"].pop(folder._number)["clips"]:
+                del self.state["clips"][clip]
+            for other in self.state["bins"].values():
+                other["bins"] = [number for number in other["bins"] if number != folder._number]
+        self.state["folder"] = "b0"  # as in the real Resolve, whatever bin was open
+        return True
+
+    def MediaPool_DeleteClips(self, _, clips):
+        if self.fault("cannot_delete"):
+            return False
+        for clip in clips:
+            del self.state["clips"][clip._number]
+            for folder in self.state["bins"].values():
+                folder["clips"] = [number for number in folder["clips"] if number != clip._number]
+        return True
+
+    def Resolve_GetMediaStorage(self, _):
+        return self.handle("MediaStorage", "ms")
+
+    def MediaStorage_AddItemListToMediaPool(self, _, infos):
+        made = []
+        folder = self.state["bins"]["b1" if self.fault("adds_elsewhere")
+                                    else self.state.get("folder", "b1")]
+        for info in infos:
+            if self.fault("fails_at") == sum(
+                    entry.endswith("AddItemListToMediaPool") for entry in self.state["log"]) + 1:
+                return []
+            source = next(clip for clip in self.state["clips"].values()
+                          if clip.get("path") == info["media"])
+            start = info["startFrame"] + self.state["faults"].get("late_by", 0)
+            count = info["endFrame"] - info["startFrame"] + 1 - self.state["faults"].get("short", 0)
+            rate = float(source["fps"])
+            number = self.new("s")
+            self.state["clips"][number] = {
+                **source, "usage": 0, "frames": count, "flags": [],
+                "tc": _timecode(_frames(source["tc"], rate) + start, rate, source["tc"])}
+            folder["clips"].append(number)
+            made.append(self.handle("MediaPoolItem", number))
+            if self.fault("leak") == "AddItemListToMediaPool":
+                source["color"] = "Orange"
+        return made
 
     def MediaPool_AppendToTimeline(self, _, infos):
         target = "t2" if self.fault("appends_elsewhere") else self.state["current"]
@@ -340,8 +482,12 @@ class Actions:
         return {}
 
     def MediaPoolItem_GetClipProperty(self, number, name=None):
-        found = {"Usage": str(self.state["clips"][number]["usage"]), "FPS": "24"}
-        return found[name] if name else found
+        clip = self.state["clips"][number]
+        found = {"Usage": str(clip["usage"]), "FPS": clip.get("fps", "24")}
+        if "type" in clip:
+            found.update({"File Path": clip["path"], "Type": clip["type"], "Start TC": clip["tc"],
+                          "Frames": str(clip["frames"]), "Online Status": clip["online"]})
+        return found.get(name, "") if name else found
 
     # Timeline
     def Timeline_GetUniqueId(self, number):
@@ -352,6 +498,9 @@ class Actions:
 
     def Timeline_GetMediaPoolItem(self, number):
         return self.handle("MediaPoolItem", self.timeline(number)["entry"])
+
+    def Timeline_GetMarkInOut(self, number):
+        return self.timeline(number).get("marks") or {}
 
     def Timeline_GetSettings(self, number):
         return {"timelineFrameRate": 24.0}
@@ -478,6 +627,20 @@ class Actions:
     def TimelineItem_GetName(self, number):
         return self.clip(number)[4]["name"]
 
+    def TimelineItem_GetType(self, number):
+        _, kind, *_, clip = self.clip(number)
+        return clip.get("shape", kind)
+
+    def TimelineItem_GetSpeed(self, number):
+        return {"Percentage": self.clip(number)[4].get("speed", 100.0)}
+
+    def TimelineItem_GetSourceStartFrame(self, number):
+        return self.clip(number)[4].get("from", 0)
+
+    def TimelineItem_GetSourceEndFrame(self, number):
+        clip = self.clip(number)[4]
+        return clip.get("to", clip["end"] - clip["start"])
+
     def TimelineItem_GetStart(self, number):
         return self.clip(number)[4]["start"]
 
@@ -539,7 +702,8 @@ class Actions:
                 if other in exists]
 
     def TimelineItem_GetMediaPoolItem(self, number):
-        return self.handle("MediaPoolItem", self.clip(number)[4]["source"])
+        source = self.clip(number)[4]["source"]
+        return self.handle("MediaPoolItem", source) if source else None
 
     def TimelineItem_SetEnd(self, number, end, precise=None, linked=None):
         for other in [number] + (self.clip(number)[4]["linked"] if linked else []):
@@ -561,6 +725,11 @@ def prove(names=None):
             testrun_rules.CANDIDATES[key] = testrun_rules.Candidate(found.effects, "fake")
 
 
+def prove_adds(proven="fake"):
+    for key in realrun_rules.ADDS_ONLY:
+        realrun_rules.ADDS_ONLY[key] = proven
+
+
 def connect(job):
     print("noise from Resolve's library")
     return Studio(os.environ["FAKE_STUDIO"]).resolve()
@@ -568,10 +737,17 @@ def connect(job):
 
 PREVIEW = (sys.executable, "-m", "tests.fake_studio", "preview")
 TESTRUN = (sys.executable, "-m", "tests.fake_studio", "testrun")
+REALRUN = (sys.executable, "-m", "tests.fake_studio", "realrun")
 
 if __name__ == "__main__":
     if sys.argv[1] == "preview":
         from script_assistant.preview_child import main
+    elif sys.argv[1] == "realrun":
+        from script_assistant.realrun_child import main
+        if os.environ.get("FAKE_PROVEN", "1") == "1":
+            prove_adds()
+        else:
+            prove_adds("")  # as before the live tests
     else:
         from script_assistant.testrun_child import main
         if os.environ.get("FAKE_PROVEN", "1") == "1":
