@@ -565,6 +565,25 @@ class ProcessTest(unittest.TestCase):
                 self.assertIn("Stopped after 2 seconds", report)
                 self.assertIn("at least 1 change", report)
 
+    def test_one_more_try_when_resolve_does_not_answer(self):
+        with tempfile.TemporaryDirectory() as folder:
+            starts = Path(folder) / "starts"
+            for silent, answers in ((1, True), (9, False)):  # how many starts get no answer
+                starts.write_text("")
+                child = (sys.executable, "-c", f"""
+import sys, time
+with open({str(starts)!r}, "a") as file:
+    file.write("x")
+if len(open({str(starts)!r}).read()) <= {silent}:
+    time.sleep(60)
+from tests import fake_resolve
+from script_assistant.preview_child import main
+main(fake_resolve.connect)
+""")
+                preview = run_preview(CONFIG, INDEX, START, "the request", 3, child=child)
+                self.assertEqual(starts.read_text(), "xx")
+                self.assertEqual((preview.finished, preview.timed_out), (answers, not answers))
+
     def test_many_changes(self):
         preview, _ = self.preview(f"if not DRY_RUN:\n    for n in range({MAX_CHANGES + 5}):\n"
                                   "        item.SetClipEnabled(False)\n")
@@ -603,6 +622,7 @@ class ProcessTest(unittest.TestCase):
                         mock.patch.object(command_line, "load_config", return_value=config), \
                         mock.patch.object(command_line, "load_index", return_value=INDEX), \
                         mock.patch.object(command_line, "index_state", return_value="current"), \
+                        mock.patch.object(command_line, "make_room") as make_room, \
                         mock.patch("script_assistant.preview.run_preview.__defaults__",
                                    (60, None, CHILD)), \
                         contextlib.redirect_stdout(output):
@@ -612,6 +632,7 @@ class ProcessTest(unittest.TestCase):
                     except SystemExit as error:
                         result = error.code
                 self.assertEqual(result, status)
+                make_room.assert_called_once_with(config)
                 self.assertIn("Do it", output.getvalue())
 
 

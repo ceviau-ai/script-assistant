@@ -254,20 +254,20 @@ class MemoryTest(Case):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def test_the_model_is_unloaded_before_each_test_only(self):
+    def test_the_model_is_unloaded_before_each_preview_and_test(self):
         seen = []
 
         def unload(config):
             seen.append(self.studio.load()["log"])
         with mock.patch("script_assistant.memory.unload", unload):
             shown, test = self.tested()
-            self.assertEqual(seen, [[]])  # before anything happens in Resolve
+            self.assertEqual(seen, [[], []])  # before anything is changed in Resolve
             self.app.trials.delete(USER, test["id"], {"confirm": True})
             self.settle(shown["id"])
-            self.assertEqual(len(seen), 1)
+            self.assertEqual(len(seen), 2)  # not for a deletion
             self.start(shown)
             self.settle(shown["id"])
-            self.assertEqual(len(seen), 2)
+            self.assertEqual(len(seen), 3)
 
     def test_low_memory_then_stop(self):
         self.free = 9
@@ -293,8 +293,8 @@ class MemoryTest(Case):
         self.assertEqual(self.tested()[1]["result"]["tone"], "good")
 
     def test_cancel_while_the_memory_is_freed(self):
-        self.free, self.settle_time = 9, 30
         shown = self.ready(COLORS, TEXT)
+        self.free, self.settle_time = 9, 30
         self.start(shown)
         seen = self.settle(shown["id"], lambda test: "Freeing memory" in test["progress"])
         self.assertTrue(seen["can_cancel"])

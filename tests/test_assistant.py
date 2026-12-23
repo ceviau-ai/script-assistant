@@ -296,6 +296,63 @@ class FlowTest(Case):
         self.assertIn("not installed in Ollama", ollama_text)
         self.assertIn("Resolve does not answer", resolve_text)
 
+    def test_a_preview_that_works_ends_the_problem(self):
+        """The page had asked Resolve again, and could wait 15 seconds for a wrong answer."""
+        self.where = Preview("", "", timed_out=True)
+        self.assertIn("did not answer in time", self.app.problems(USER)[0])
+        self.ready()
+        self.app.place = mock.Mock(side_effect=AssertionError("asked again"))
+        self.assertEqual(self.app.problems(USER), [])
+
+    def test_a_preview_without_an_answer_shows_the_problem(self):
+        app = self.make(preview=lambda *_: Preview("", "", timed_out=True))
+        self.answers.append(SCRIPT)
+        shown = self.wait(app.create(USER, {"text": REQUEST}), app)
+        self.assertIn("did not answer in time", shown["error"])
+        self.assertIn("did not answer in time", app.problems(USER)[0])
+
+    def test_an_old_answer_is_not_used(self):
+        self.ready()
+        self.where = Preview("", "", failed="no_resolve")
+        with mock.patch.object(jobs_module, "FRESH", 0):
+            self.assertIn("Resolve does not answer", self.app.problems(USER)[0])
+
+    def test_resolve_is_not_asked_during_the_work(self):
+        started, go = threading.Event(), threading.Event()
+
+        def ask(config, messages):
+            started.set()
+            go.wait(10)
+            return reply(SCRIPT)
+        app = self.make(ask=ask)
+        app.place = mock.Mock(side_effect=AssertionError("asked"))
+        number = app.create(USER, {"text": REQUEST})
+        started.wait(10)
+        self.assertEqual(app.problems(USER), [])
+        go.set()
+        self.wait(number, app)
+
+    def test_a_late_check_does_not_hide_a_newer_answer(self):
+        def place(config, index):  # a preview works while this check waits
+            self.app.jobs._heard(Preview("", "", project_id="p1"))
+            return Preview("", "", timed_out=True)
+        self.app.place = place
+        self.assertEqual(self.app.problems(USER), [])
+
+    def test_the_model_is_unloaded_before_each_preview(self):
+        order, make = [], self.app.jobs.preview
+
+        def preview(*values):
+            order.append("preview")
+            return make(*values)
+        self.app.jobs.preview = preview
+        with mock.patch.object(jobs_module, "make_room",
+                               lambda config: order.append("unload") or 9):  # low: it goes on
+            shown = self.ready()
+            self.app.preview_again(USER, shown["id"], {})
+            self.assertEqual(self.wait(shown["id"])["status"], "ready")
+        self.assertEqual(order, ["unload", "preview"] * 2)
+
 
 class CancelTest(Case):
     def test_while_the_model_works(self):

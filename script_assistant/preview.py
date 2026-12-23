@@ -16,6 +16,7 @@ from .cancel import stoppable
 from .checker import check_script
 
 TIME_LIMIT = 60  # seconds
+TRIES = 2  # when Resolve does not answer at all
 PLACE_LIMIT = 15  # seconds, only to read which project and timeline are open
 CHILD = (sys.executable, "-m", "script_assistant.preview_child")
 LIBRARY = "Contents/Libraries/Fusion/fusionscript.so"  # inside Resolve on macOS
@@ -74,15 +75,22 @@ def module_paths(config):
 
 
 def run_preview(config, index, source, request, limit=TIME_LIMIT, only_project=None, child=CHILD):
-    """child is only changed by the tests, to use a fake Resolve."""
-    preview = Preview(request, now(), limit=limit)
-    text = source.decode("utf-8", "replace") if isinstance(source, bytes) else source
-    preview.refusals = check_script(source, index)
-    if preview.refusals:
-        return preview
+    """If Resolve does not answer in time, try once more: a preview changes nothing.
 
-    run_child({"source": text.lstrip("\ufeff"), "index": index, "only_project": only_project,
-               **module_paths(config)}, preview, child)
+    A script that started and took too long is not run again.
+    child is only changed by the tests, to use a fake Resolve.
+    """
+    text = source.decode("utf-8", "replace") if isinstance(source, bytes) else source
+    refusals = check_script(source, index)
+    if refusals:
+        return Preview(request, now(), limit=limit, refusals=refusals)
+
+    for _ in range(TRIES):
+        preview = Preview(request, now(), limit=limit)
+        run_child({"source": text.lstrip("\ufeff"), "index": index, "only_project": only_project,
+                   **module_paths(config)}, preview, child)
+        if not (preview.timed_out and preview.project_id is None):
+            break
     return preview
 
 

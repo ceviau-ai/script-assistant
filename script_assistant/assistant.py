@@ -6,6 +6,7 @@ copy of the timeline: see trials.py.
 """
 
 import json
+import time
 from datetime import datetime
 from threading import Lock
 
@@ -163,11 +164,11 @@ class Assistant:
         """The index is large: it is only read again when its file changes."""
         with self.index_lock:
             try:
-                time = (self.config.data_dir / INDEX_NAME).stat().st_mtime_ns
+                changed = (self.config.data_dir / INDEX_NAME).stat().st_mtime_ns
             except OSError:
                 return None
-            if time != self.index_time:
-                self.index, self.index_time = load_index(self.config), time
+            if changed != self.index_time:
+                self.index, self.index_time = load_index(self.config), changed
             return self.index
 
     # --- What the page shows -----------------------------------------------------------
@@ -185,11 +186,26 @@ class Assistant:
             self.check(self.config)
         except ModelError as error:
             found.append(self.message(error.key, error.detail, user.language))
-        with self.resolve_lock:
-            place = self.place(self.config, index or NO_INDEX)
-        if not place.finished or place.project_id is None:
+        place = self._open_place(index)
+        if place and place.project_id is None:
             found.append(self._resolve_problem(place, user.language))
         return found
+
+    def _open_place(self, index):
+        """What Resolve answers now, or None if a job is using it: the job will say.
+
+        The answer to a job that just ended is used as it is. Asking again could take too long,
+        and show a problem that is already over.
+        """
+        known = self.jobs.last_answer()
+        if known or self.jobs.busy:
+            return known
+        start = time.monotonic()
+        with self.resolve_lock:
+            place = self.place(self.config, index or NO_INDEX)
+        if place.project_id is None and (self.jobs.busy or self.jobs.last_answer(start)):
+            return self.jobs.last_answer(start)  # a job started or answered in the meantime
+        return place
 
     def _resolve_problem(self, place, language):
         key = place.failed or ("timed_out" if place.timed_out else "no_project")

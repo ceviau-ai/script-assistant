@@ -358,7 +358,10 @@ incomplete.
 - It says when a script switches to a timeline that is already open, and how far a timeline
   marker would be from the playhead. For a marker on a clip, or in a timeline that is not
   open, it says that the distance is not known.
-- It stops after 60 seconds. Change this with `--limit`. `--all` lists every object.
+- The tool first unloads its models from Ollama, as before a [test run](#test-runs), but low memory
+  does not stop a preview: it changes nothing.
+- It stops after 60 seconds. If Resolve did not answer at all, it tries once more by itself. Change
+  this with `--limit`. `--all` lists every object.
 
 **A preview is only valid for the project and timeline at its top.** If they change, preview
 again.

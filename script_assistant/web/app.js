@@ -6,6 +6,7 @@ let shown = null; // the last request received
 let editing = false; // changing the text of the request shown
 const comments = {}; // being written, by request: the page is drawn again when a test starts
 let timer = null;
+let atWork = 0; // how many requests and tests were running at the last answer
 let turn = 0; // answers to an older question are ignored
 
 // --- Loading ------------------------------------------------------------------------
@@ -32,7 +33,10 @@ async function refresh() {
     if (mine !== turn) return;
     drawList(list.requests);
     if (request) receive(request);
-    if (list.requests.some((item) => item.busy) || testBusy(request)) wait = 1000;
+    const before = atWork;
+    atWork = list.requests.filter((item) => item.busy).length + (testBusy(request) ? 1 : 0);
+    if (atWork) wait = 1000;
+    if (atWork < before) checkProblems(); // Resolve may have answered, for any request
     if ($("alert").textContent === T.lost) alertUser("");
   } catch (error) {
     if (mine !== turn) return;
@@ -44,7 +48,6 @@ async function refresh() {
 
 /** Only draw what changed, so that an answer being typed is not lost. */
 function receive(request) {
-  const finished = shown && shown.busy && !request.busy;
   const same = JSON.stringify(request) === JSON.stringify(shown);
   const waiting = document.querySelector(".working");
   const onlyTime = waiting && shown && shown.id === request.id && request.busy
@@ -52,7 +55,6 @@ function receive(request) {
   shown = request;
   if (onlyTime) waiting.textContent = progress(request); // the Cancel button must stay in place
   else if (!same && !editing) draw();
-  if (finished) checkProblems();
 }
 
 /** Send an action, then show the request as it is now. */

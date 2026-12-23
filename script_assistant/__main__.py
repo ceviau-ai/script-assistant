@@ -24,6 +24,7 @@ from .config import ConfigError, load_config
 from .i18n import TEXT
 from .meaning_search import find_functions
 from .ollama import ModelError
+from .memory import make_room
 from .station import TIME_LIMIT, run_preview
 from .preview_report import make_report
 from .server import create_server
@@ -197,6 +198,7 @@ def run_preview_command(config, options):
         source = options.script.read_bytes()
     except OSError as error:
         sys.exit(f"Cannot read {options.script}: {error.strerror}")
+    make_room(config)
     preview = run_preview(config, index, source, options.request, max(1, options.limit))
     print(make_report(preview, index, config.language, options.all))
     if preview.incomplete:

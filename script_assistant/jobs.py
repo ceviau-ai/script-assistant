@@ -16,7 +16,7 @@ from .api_index import index_state, load_index
 from .cancel import Cancelled, Token
 from .memory import make_room
 from .ollama import ModelError, chat
-from .station import TestRun, delete_copy, finish_run, run_preview, test_run
+from .station import Preview, TestRun, delete_copy, finish_run, run_preview, test_run
 from .store import (
     CANCELLED, DELETE, DELETED, DONE, ERROR, FAILED, FINISH, GONE, INTERRUPTED, NO_PREVIEW,
     PREVIEWING, QUESTION, QUEUED, READY, REFUSED, RUN, RUNNING, THERE, WRITING, now, resting,
@@ -26,6 +26,7 @@ from .writer import ACCEPTED, write_script
 STOP = None
 SAVE_EVERY = 1  # seconds, during a script that makes many changes
 CLOSE_WAIT = 5  # seconds
+FRESH = 5  # seconds during which the answer of Resolve to a job is still true
 TEST_WAIT = 150  # seconds, so that a test can go back to the original timeline
 
 
@@ -41,6 +42,7 @@ class Jobs:
         self.lock = Lock()
         self.current, self.token = None, None  # current: a request, or ("run", number)
         self.closing = False
+        self.answer, self.answer_time = None, None  # of Resolve, to the last job
         self.thread = Thread(target=self._work, daemon=True)
         self.thread.start()
 
@@ -80,6 +82,17 @@ class Jobs:
                 self.token.cancel()
             else:
                 self.store.move_test(number, [QUEUED], FAILED, error="cancelled")
+
+    def _heard(self, preview):
+        """Keep what Resolve just answered, so that the page does not have to ask it again."""
+        self.answer, self.answer_time = preview, time.monotonic()
+
+    def last_answer(self, since=None):
+        """The answer of Resolve to the last job, as a Preview, or None if it is too old."""
+        if self.answer is None:
+            return None
+        oldest = time.monotonic() - FRESH if since is None else since
+        return self.answer if self.answer_time >= oldest else None
 
     @property
     def testing(self):
@@ -148,9 +161,8 @@ class Jobs:
                     stop(FAILED, "index_missing")
                     return
                 row = self.store.run(number)
-                preview = self.preview(self.config, index, self.store.script(row["script_id"]),
-                                       row["text"])
-                self.token.check()
+                preview = self._ask_resolve(index, self.store.script(row["script_id"]),
+                                            row["text"])
             if preview.usable:
                 self.store.move_run(number, [PREVIEWING], DONE,
                                     preview_id=self.store.add_preview(row["script_id"], preview))
@@ -193,6 +205,8 @@ class Jobs:
                     with self.token.active():
                         run = self.test(self.config, index, self.store.script(row["script_id"]),
                                         row["text"], saver)
+                        if run.project_id:
+                            self._heard(Preview("", "", project_id=run.project_id))
                 saver.save(run)
                 stuck = run.duplicating and run.result is None
                 self.store.move_test(number, [RUNNING], INTERRUPTED if stuck else DONE,
@@ -286,10 +300,18 @@ class Jobs:
                         words_only=words_only)
         return script_id
 
+    def _ask_resolve(self, index, source, request):
+        """Make a preview, without the model in memory: Resolve could not answer in time."""
+        make_room(self.config)  # low memory does not stop it: a preview changes nothing
+        preview = self.preview(self.config, index, source, request)
+        self.token.check()
+        if not preview.refusals:
+            self._heard(preview)
+        return preview
+
     def _preview(self, row, script_id, index):
         source = self.store.script(script_id)
-        preview = self.preview(self.config, index, source, row["text"])
-        self.token.check()
+        preview = self._ask_resolve(index, source, row["text"])
         if preview.usable:
             self.store.move(row["id"], [PREVIEWING], READY,
                             preview_id=self.store.add_preview(script_id, preview))

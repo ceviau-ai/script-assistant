@@ -184,6 +184,12 @@ seconds. The Mac had 9% of its memory free, with the model still loaded. The too
 model before each test. The same request, tried again from the page with 10% free before the unload,
 took 1.4 seconds for the copy. So memory is the probable cause, but one try does not prove it.
 
+The model is also unloaded before each preview. Tried once on the page, on 2026-12-23: the first
+preview after the model wrote the deletion script took about 1 second, at the first try. (Claude)
+
+- [ ] If Resolve does not answer a preview in 60 seconds, the tool tries once more by itself. Only
+      tried with a fake Resolve.
+- [ ] After a preview that works, the "To fix" box about Resolve is gone.
 - [ ] If memory is low, the page warns you before the test, and you can continue or stop. Only tried
       with a fake Resolve.
 - [ ] If the copy takes more than 15 seconds, the page says that Resolve is still working. Only
