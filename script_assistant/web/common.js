@@ -79,8 +79,9 @@ function previewCard(data, options) {
     data.serious ? el("p.box.danger", null, el("strong", null, data.serious)) : null,
     data.warning ? el("div.box.danger", null, el("strong", null, data.warning),
       el("ul", null, data.reasons.map((reason) => el("li", null, reason)))) : null,
-    data.outside.length ? el("div.box.danger", null, el("strong", null, data.outside_title),
-      el("ul", null, data.outside.map((reason) => el("li", null, reason)))) : null,
+    [[data.outside_title, data.outside], [data.alone_title, data.alone]].map(([title, lines]) =>
+      lines.length ? el("div.box.danger", null, el("strong", null, title),
+        el("ul", null, lines.map((line) => el("li", null, line)))) : null),
     el("div.row", null, el("h2", null, data.title), options.again || null),
     options.by ? el("p.soft", null, options.by) : null,
     el("dl.place", { title: data.timeline_detail }, data.place.map(([name, value]) =>

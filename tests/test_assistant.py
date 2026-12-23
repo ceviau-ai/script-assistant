@@ -535,12 +535,12 @@ class HttpTest(Case):
             self.assertEqual(self.ask("GET" if path.endswith("99") else "POST", path)[0], 404)
 
     def test_nothing_runs_a_script(self):
-        """Test runs come in step 8: until then, no address may offer one."""
+        """Only a test on a copy exists, and it is the station module that runs it."""
         shown = self.ready()
-        for action in ("run", "test", "execute", "approve"):
+        for action in ("run", "execute", "approve"):
             self.assertEqual(self.ask("POST", f"/api/requests/{shown['id']}/{action}", {})[0], 404)
         for place in ("inbox", "library"):
-            for action in ("run", "test", "execute"):
+            for action in ("run", "execute"):
                 self.assertEqual(self.ask("POST", f"/api/{place}/1/{action}", {})[0], 404)
         for module in (server, assistant_module, jobs_module, td, named_values):
             tree = ast.parse(inspect.getsource(module))

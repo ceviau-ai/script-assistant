@@ -1,7 +1,8 @@
 """What the assistant page can do. The server only translates HTTP to these functions.
 The TD inbox and the library are in td.py.
 
-There is no function that runs a script: the page writes, previews and sends to the TD.
+The page writes, previews and sends to the TD. A script only runs for real in a test run, on a
+copy of the timeline: see trials.py.
 """
 
 import json
@@ -14,7 +15,7 @@ from .i18n import TEXT
 from .jobs import Jobs
 from .ollama import ModelError, check_model
 from .page_text import PAGE
-from .preview import Preview, read_place, run_preview
+from .station import Preview, read_place, run_preview
 from .preview_report import view
 from .preview_text import FAILED
 from .refusal import MAX_TEXT, NO_INDEX, Refusal
@@ -24,6 +25,7 @@ from .store import (
     REFUSED, REPLACED, SENT, SEVERAL, WITHOUT_SCRIPT, Store, now,
 )
 from .td import Inbox, Library
+from .trials import Trials
 from .writer import MAX_ATTEMPTS
 
 
@@ -39,6 +41,7 @@ class Assistant:
         self.resolve_lock = Lock()
         self.index_lock = Lock()
         self.index, self.index_time = None, None
+        self.trials = Trials(self)
         self.inbox, self.library = Inbox(self), Library(self)
 
     def close(self):
@@ -93,6 +96,20 @@ class Assistant:
         self._move(user, number, [READY, NO_PREVIEW], QUEUED)
         self.jobs.add(number)
 
+    def test(self, user, number, values):
+        """Run the script on a copy of the open timeline."""
+        row = self._get(user, number)
+        script_id = self._tested(row)
+        if script_id is None or values.get("preview") != row["preview_id"]:
+            raise Refusal(PAGE[user.language]["bad_state"])
+        self.trials.start(user, script_id, row["text"], values)
+
+    @staticmethod
+    def _tested(row):
+        """The script that this request can test, or None."""
+        return row["script_id"] if row["status"] == READY else \
+            row["sent_script"] if row["status"] == SENT else None
+
     def send(self, user, number, values):
         """Save the request for the TD, with its script, preview and the user's answer."""
         text = PAGE[user.language]
@@ -107,6 +124,7 @@ class Assistant:
             raise Refusal(text["answer_first"], 400)
         if values.get("preview") != row["preview_id"]:  # the page showed another one
             raise Refusal(text["bad_state"])
+        self.trials.not_during_a_test(user)
         self._check_place(user, Preview(**self.store.preview(row["preview_id"])))
         self._move(user, number, [READY], SENT, sent=now(), sent_script=row["script_id"],
                    matches=values["matches"], comment=comment)
@@ -214,6 +232,7 @@ class Assistant:
             "can_send": status == READY, "can_send_without": status in WITHOUT_SCRIPT,
             "can_preview": status in (READY, NO_PREVIEW), "can_change": status not in BUSY,
             "parts": [], "can_try_anyway": status in (SEVERAL, NOT_POSSIBLE),
+            "can_test": self._tested(row) is not None, "tests": [],
         }
         if status in BUSY:
             started = datetime.fromisoformat(row["updated"])
@@ -223,6 +242,7 @@ class Assistant:
             result["progress"] = text["progress"][step].format(
                 attempt=row["attempt"], limit=MAX_ATTEMPTS)
             return result
+        result["tests"] = self.trials.listing(user, row["script_id"])
         if row["error"]:
             result["error"] = self.message(row["error"], row["error_detail"], user.language)
         if status == SEVERAL:

@@ -103,6 +103,8 @@ class Gate:
         self.left_project = False
         self.place = (None, None)  # unique IDs of the open project and timeline
         self.playhead = None
+        self.tracks_gone = {}  # {(key of the timeline, type): original numbers of deleted tracks}
+        self.hidden = {}  # {(key of the object, frame): hidden data of the marker, or None}
         self.timelines = {}  # {key of the timeline: its first frame, end and frame rate}
 
     # --- Entrance ------------------------------------------------------------------
@@ -211,6 +213,17 @@ class Gate:
             self.uncertain("removed", read=f"{thing._owner}.{name}")
         if self.has_unknown(args):
             self.uncertain("unknown_argument", change=f"{thing._owner}.{name}")
+        event = {**self.describe(thing, name, args), **self.deleted_clips(thing, name, args)}
+        self.follow_hidden(key, name, args)
+        self.emit({**event, **self.counts()})
+        self.recorded += 1
+        self.by_object.setdefault(key, []).append((name, event["args"], event["line"]))
+        self.by_name.setdefault(name, event["line"])
+        return self.result(thing, name, args)
+
+    def describe(self, thing, name, args):
+        """One change as data, before it is made. A test run uses the same description."""
+        key = self.key(thing)
         event = {"kind": "change", "line": self.line(), "owner": thing._owner, "name": name,
                  "object": self.label(thing), "args": [self.show(arg) for arg in args]}
         kind = USES_CURRENT.get(name)
@@ -226,15 +239,62 @@ class Gate:
             # Resolve only gives a playhead that can be trusted for the open timeline.
             opened = key == ("Timeline", self.place[1]) and key == self.open_timeline()
             event["playhead"] = self.playheads.get(key, self.playhead) if opened else None
+        if name == "UpdateMarkerCustomData" and args:
+            event["hidden"] = self.hidden_data(thing, args[0])
         target = self.target_timeline(thing, name)
         if target is not None:
             event["bounds"] = {**self.about(target), "changed": bool(
                 self.earlier_change(target, "GetEndFrame", ()))}
-        self.emit({**event, **self.counts()})
-        self.recorded += 1
-        self.by_object.setdefault(key, []).append((name, event["args"], event["line"]))
-        self.by_name.setdefault(name, event["line"])
-        return self.result(thing, name, args)
+        root = self.timeline_of(thing)
+        event["root"] = str(self.key(root)[-1]) if root is not None else None
+        return event
+
+    def deleted_clips(self, thing, name, args):
+        """The clips that a change deletes from a timeline, and the clips linked to them."""
+        if thing._owner != "Timeline" or thing._real is None:
+            return {}
+        if name == "DeleteClips":
+            clips = list(self.things(args[:1]))
+        elif name == "DeleteTrack" and len(args) > 1 and type(args[1]) is int:
+            # Resolve still has the tracks that the script deleted before this one.
+            number, gone = args[1], self.tracks_gone.setdefault((self.key(thing), str(args[0])), [])
+            for other in sorted(gone):
+                number += number >= other
+            gone.append(number)
+            clips = self.look(thing, "GetItemListInTrack", args[0], number) or []
+        else:
+            return {}
+        clips = [clip for clip in clips if isinstance(clip, Thing) and clip._real is not None
+                 and clip._owner == "TimelineItem"]
+        return {"deletes": [str(self.key(clip)[-1]) for clip in clips],
+                "linked": [[self.label(clip), self.label(other)] for clip in clips
+                           for other in self.things(self.look(clip, "GetLinkedItems"))]}
+
+    def hidden_data(self, thing, frame):
+        """The hidden data (customData) of a marker now: {"found": bool or None, "old": text}."""
+        known = self.hidden.get((self.key(thing), frame), NOT_KNOWN) \
+            if isinstance(frame, (int, float)) else None
+        if (self.key(thing), "all") in self.hidden or not isinstance(frame, (int, float)):
+            return {"found": None, "old": ""}
+        if known is not NOT_KNOWN:
+            return {"found": known is not None, "old": known or ""}
+        markers = self.look(thing, "GetMarkers") if thing._real is not None else None
+        for position, marker in (markers if isinstance(markers, dict) else {}).items():
+            if float(position) == frame:
+                return {"found": True, "old": str(marker.get("customData") or "")}
+        return {"found": False if isinstance(markers, dict) else None, "old": ""}
+
+    def follow_hidden(self, key, name, args):
+        """In a preview, Resolve does not know the markers that the script changed before."""
+        if name in ("DeleteMarkersByColor", "DeleteMarkerByCustomData"):
+            self.hidden[key, "all"] = None  # it is not clear which markers are left
+        elif args and isinstance(args[0], (int, float)):
+            if name == "AddMarker":
+                self.hidden[key, args[0]] = str(args[5] or "") if len(args) > 5 else ""
+            elif name == "UpdateMarkerCustomData" and len(args) > 1:
+                self.hidden[key, args[0]] = str(args[1])
+            elif name == "DeleteMarkerAtFrame":
+                self.hidden[key, args[0]] = None
 
     def result(self, thing, name, args):
         """Follow what the change would do, and return what the script would get."""
@@ -279,7 +339,7 @@ class Gate:
         if found is None and name == "AppendToTimeline":
             found = self.current.get("timeline")
             if found is None:
-                resolve = Thing(self, "Resolve", self.real_resolve)
+                resolve = self.look_resolve()
                 project = self.look(resolve, "GetCurrentProject")
                 found = self.look(project, "GetCurrentTimeline") if project else None
         return found if isinstance(found, Thing) and found._real is not None else None
@@ -312,7 +372,7 @@ class Gate:
             return None if now is NOT_KNOWN else self.label(now)
         if thing._real is None or self.left_project or kind not in ("timeline", "bin"):
             return None
-        project = self.look(Thing(self, "Resolve", self.real_resolve), "GetCurrentProject")
+        project = self.look(self.look_resolve(), "GetCurrentProject")
         if project is None:
             return None
         if kind == "timeline":
@@ -377,6 +437,10 @@ class Gate:
                 if field["name"] == key:
                     return field["type"]
         return kind
+
+    def look_resolve(self):
+        """A stand-in of Resolve for the tool's own reads."""
+        return Thing(self, "Resolve", self.real_resolve)
 
     # --- Descriptions ----------------------------------------------------------------------
 
@@ -470,7 +534,7 @@ class Gate:
 
     def where(self):
         """The current project and timeline in Resolve itself."""
-        resolve = Thing(self, "Resolve", self.real_resolve)
+        resolve = self.look_resolve()
         project = self.look(resolve, "GetCurrentProject")
         timeline = self.look(project, "GetCurrentTimeline") if project else None
         return tuple(self.look(item, "GetUniqueId") if item else None

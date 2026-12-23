@@ -4,12 +4,13 @@ Tick a box when it works. If it does not, write what happened under the line. An
 that nobody has confirmed that exact line. "(Claude)" means that Claude tried it in a browser, on
 a copy of the data and in `PREVIEW_TEST`: a person has not confirmed it.
 
-Use the throwaway project `PREVIEW_TEST` only, and check its name in Resolve first. The pages
-never change a project, but a test project is safer.
+Use the throwaway project `PREVIEW_TEST` only, and check its name in Resolve first. Steps 6 and 7
+never change a project. **Step 8 does: a test run adds a copy of the timeline.**
 
 - [Step 6: assistant page](#step-6-assistant-page)
 - [Step 7: TD inbox and library](#step-7-td-inbox-and-library)
 - [Fixes after steps 6 and 7](#fixes-after-steps-6-and-7)
+- [Step 8: test runs](#step-8-test-runs)
 
 # Step 6: assistant page
 
@@ -162,3 +163,59 @@ never change a project, but a test project is safer.
       just under the buttons. (Claude)
 - [ ] In the library, edit a script and click "Approve" without a name. The message is just under
       the button.
+
+# Step 8: test runs
+
+**Tested live by Claude in PREVIEW_TEST, not yet tried by a person.**
+
+Everything here was built with a fake Resolve. In the real one, Claude ran
+the live tests below on 2026-12-23. The page itself was not tried with the real Resolve.
+
+## Live tests, in this order
+
+Each one really changes `PREVIEW_TEST`, so the owner of the project must agree first. Save the
+project, and turn Live Save off. The timeline needs clips with linked audio on video track 1, and a
+marker.
+
+- [x] `python3 -m evaluation.live_test_run copy`: no change at all. The comparison is clean.
+      (Claude: twice in a row on 2026-12-23, after two fixes. The first try was not clean.)
+- [x] `python3 -m evaluation.live_test_run marker`: one marker on the copy, and nothing else.
+      (Claude)
+- [x] Each other step of the list, one at a time. 29 functions are allowed. `SetClipsLinked` stays
+      refused, and so does ripple deletion, which was not tested. (Claude)
+- [ ] After each one, look in Resolve: the copy is gone, and the original timeline is open.
+- [x] After a deletion, the "Usage" of the source clips goes back to what it was. (Claude)
+
+## Before you start with the page
+
+- [ ] Restart the page. `data/` has a new file, `requests-v2-backup.sqlite3`. Your requests are
+      still there.
+- [ ] As TD, edit a script to delete a clip with `rippleDelete` set to `True`. "Test on a copy"
+      refuses it, and says why.
+- [ ] Ask to delete a clip that has linked audio. The preview says in red that its audio would stay.
+- [ ] As TD, write a script that changes the `customData` of a marker. The preview shows the old and
+      the new value.
+
+## A normal test
+
+- [ ] Click "Test on a copy". The page reminds you to save, and says that the copy stays.
+- [ ] The page shows the progress. At the end, Resolve is on the original timeline.
+- [ ] You understand the result without help. Open the copy in Resolve: it is what the page says.
+- [ ] Move a clip that has linked audio. The result says what happened to the audio.
+- [ ] Click "Keep the copy". It is still in the project, and can still be deleted later.
+- [ ] Delete a copy. The page asks for a confirmation first.
+- [ ] Change a clip on a copy by hand, then delete the copy. The page names your change and asks
+      again.
+
+## Problems
+
+- [ ] Cancel during a test. Resolve goes back to the original, and the page says what was done.
+- [ ] Open another timeline during a test. The script stops, and the page says why.
+- [ ] Ask for a flag on a clip. The test is refused, with the reason.
+- [ ] Stop the tool with Ctrl+C during a test. Resolve is on the original timeline.
+
+## Inbox and library
+
+- [ ] As TD, a request shows the assistant's test. Test it yourself: both results are listed.
+- [ ] As Assistant, test a script from the library.
+- [ ] Do one test in French. The French is natural.

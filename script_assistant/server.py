@@ -32,11 +32,11 @@ from .td import MAX_CODE, MAX_DESCRIPTION, MAX_NAME
 WEB_DIR = Path(__file__).resolve().parent / "web"
 FILES = {"/common.js": "text/javascript", "/app.js": "text/javascript",
          "/review.js": "text/javascript", "/inbox.js": "text/javascript",
-         "/library.js": "text/javascript", "/style.css": "text/css"}
+         "/library.js": "text/javascript", "/tests.js": "text/javascript", "/style.css": "text/css"}
 PAGES = {  # and their scripts
-    "/": ("common.js", "app.js"),
-    "/inbox": ("common.js", "review.js", "inbox.js"),
-    "/library": ("common.js", "review.js", "library.js"),
+    "/": ("common.js", "tests.js", "app.js"),
+    "/inbox": ("common.js", "tests.js", "review.js", "inbox.js"),
+    "/library": ("common.js", "tests.js", "review.js", "library.js"),
 }
 MAX_BODY = 64 * 1024  # bytes
 # The page loads nothing from elsewhere, and no other page can show it in a frame.
@@ -216,23 +216,31 @@ def create_server(config, assistant=Assistant):
                 self.post_td(getattr(assistant, match[1]), match[1], int(match[2]), match[3],
                              values)
                 return
+            match = re.fullmatch(r"/api/tests/(\d{1,15})/(cancel|keep|delete|recover)", path)
+            if match:
+                getattr(assistant.trials, match[2])(self.user, int(match[1]), values)
+                self.send_json({})
+                return
             if path == "/api/requests":
                 number = assistant.create(self.user, values)
             else:
-                match = re.fullmatch(r"/api/requests/(\d{1,15})/(answer|anyway|cancel|preview|send)", path)
+                match = re.fullmatch(r"/api/requests/(\d{1,15})/(answer|anyway|cancel|preview|send|test)",
+                                     path)
                 if not match:
                     self.send_error(404)
                     return
                 number = int(match[1])
                 action = {"answer": assistant.answer, "anyway": assistant.try_anyway,
                           "cancel": assistant.cancel,
-                          "preview": assistant.preview_again, "send": assistant.send}[match[2]]
+                          "preview": assistant.preview_again, "send": assistant.send,
+                          "test": assistant.test}[match[2]]
                 action(self.user, number, values)
             self.send_json(assistant.show(self.user, number))
 
         def post_td(self, desk, place, number, name, values):
             shared = {"open": desk.open, "edit": desk.edit, "discard": desk.discard,
-                      "preview": desk.preview, "approve": desk.approve, "cancel": desk.cancel}
+                      "preview": desk.preview, "approve": desk.approve, "cancel": desk.cancel,
+                      "test": desk.test}
             own = {"reject": desk.reject} if place == "inbox" else {
                 "withdraw": desk.withdraw, "code": desk.code, "try": desk.try_out}
             action = {**shared, **own}.get(name)

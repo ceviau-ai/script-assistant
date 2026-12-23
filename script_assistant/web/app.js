@@ -4,6 +4,7 @@
 let selected = Number(location.hash.slice(1)) || null; // null: a new request
 let shown = null; // the last request received
 let editing = false; // changing the text of the request shown
+const comments = {}; // being written, by request: the page is drawn again when a test starts
 let timer = null;
 let turn = 0; // answers to an older question are ignored
 
@@ -31,7 +32,7 @@ async function refresh() {
     if (mine !== turn) return;
     drawList(list.requests);
     if (request) receive(request);
-    if (list.requests.some((item) => item.busy)) wait = 1000;
+    if (list.requests.some((item) => item.busy) || testBusy(request)) wait = 1000;
     if ($("alert").textContent === T.lost) alertUser("");
   } catch (error) {
     if (mine !== turn) return;
@@ -72,10 +73,12 @@ async function act(path, values, control, label) {
     shown = null;
     receive(request);
     refresh();
+    return true;
   } catch (error) {
     control.disabled = false;
     if (label) control.textContent = before;
     alertBeside(control, error.message);
+    return false;
   }
 }
 
@@ -111,7 +114,8 @@ function draw() {
   else {
     parts = [asked(request), sent(request), trouble(request),
       request.preview && preview(request), request.preview && said(request.preview),
-      request.code && codeBox(request.code), sendForm(request), sendWithout(request)];
+      request.code && codeBox(request.code), tests(request), sendForm(request),
+      sendWithout(request)];
   }
   $("main").replaceChildren(...parts.filter(Boolean));
 }
@@ -219,9 +223,23 @@ const preview = (request) => previewCard(request.preview, {
   warning: request.words_only,
 });
 
+function tests(request) {
+  if (!request.can_test && !request.tests.length) return null;
+  return testsCard(request.tests, `request ${request.id}`, request.can_test && ((values, control) =>
+    act(`/api/requests/${request.id}/test`, { ...values, preview: request.preview_id }, control)),
+  draw);
+}
+
+function keptComment(request) {
+  const field = commentField();
+  field.value = comments[request.id] || "";
+  field.addEventListener("input", () => { comments[request.id] = field.value; });
+  return field;
+}
+
 function sendForm(request) {
-  if (!request.can_send) return null;
-  const comment = commentField();
+  if (!request.can_send || testBusy(request)) return null; // the open timeline is the copy
+  const comment = keptComment(request);
   const submit = el("button.main", { disabled: true }, T.send);
   const flag = el("p.box.warn", { hidden: true });
   let matches = null;
@@ -251,7 +269,7 @@ function sendForm(request) {
 
 function sendWithout(request) {
   if (!request.can_send_without) return null;
-  const comment = commentField();
+  const comment = keptComment(request);
   const submit = button(T.send_without, () => act(`/api/requests/${request.id}/send`,
     { without_script: true, comment: comment.value }, submit), "button.main");
   return el("section.card.stack", null, el("label.field", null, T.comment, comment),

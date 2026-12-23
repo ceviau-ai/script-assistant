@@ -150,3 +150,8 @@ textarea.code { font: .85rem/1.5 ui-monospace, Menlo, monospace; white-space: pr
 
 /* The tasks of a request that has several */
 .parts { display: grid; gap: 1rem; margin: 0; padding-left: 1.4rem; }
+
+/* Test runs */
+.facts { padding: 0 !important; list-style: none; }
+.lines { max-height: 20rem; margin: .3rem 0 0; padding-left: 1.2rem; overflow: auto; }
+.box .box { background: var(--card); }

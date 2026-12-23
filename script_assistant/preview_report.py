@@ -4,7 +4,7 @@ import re
 import textwrap
 
 from .preview_rules import danger
-from .preview_sentences import listed_objects, sentence
+from .preview_sentences import TRACKS, listed_objects, sentence
 from .preview_text import (
     CURRENT, DANGER, FAILED, OBJECTS, STOPPED, TEXT, UNCERTAIN,
 )
@@ -25,10 +25,11 @@ def make_report(preview, index, language, everything=False):
         lines += [part for reason in _reasons(preview, language)
                   for part in _wrap(reason, "!!  - ", "!!    ")]
         lines += ["!" * WIDTH]
-    outside = _outside(preview, language)
-    if outside:
-        lines += ["", f"!!! {text['outside']}"]
-        lines += [part for reason in outside for part in _wrap(reason, "!!! - ", "!!!   ")]
+    for title, reasons in ((text["outside"], _outside(preview, language)),
+                           (text["alone"], _alone(preview, language))):
+        if reasons:
+            lines += ["", *_wrap(title, "!!! ")]
+            lines += [part for reason in reasons for part in _wrap(reason, "!!! - ", "!!!   ")]
     lines += ["", text["request"], *_wrap(preview.request, "  ")]
     if preview.failed or preview.refusals:
         return "\n".join(lines)
@@ -111,7 +112,7 @@ def _groups(changes, index, language):
     groups = {}
     for change in changes:
         key = (change["owner"], change["name"], str(change["args"]), str(change.get("into")),
-               change.get("already"), change.get("playhead"))
+               change.get("already"), change.get("playhead"), str(change.get("hidden")))
         groups.setdefault(key, []).append(change)
     return groups.values()
 
@@ -167,6 +168,7 @@ def view(preview, index, language):
         "warning": text["incomplete"] if preview.incomplete else "",
         "reasons": list(_reasons(preview, language)),
         "outside_title": text["outside"], "outside": _outside(preview, language),
+        "alone_title": text["alone"], "alone": _alone(preview, language),
         "summary": _title(preview, text) if ran else "",
         "nothing": "" if preview.changes or not ran else
                    text["nothing_so_far" if preview.incomplete else "nothing"],
@@ -244,7 +246,7 @@ def _label(label, language):
         parent = _label(label["of"], language)
         parts[0] += f" {text['of']} {parent}" if parent else ""
     if label.get("track"):
-        parts.append(text["track"].format(type=label["track"][0], number=label["track"][1]))
+        parts.append(_track(label, language))
     if label.get("start") is not None:
         timecode = _clock(label["start"], label.get("clock"))
         parts.append(text["start" if timecode else "start_frame"].format(
@@ -252,6 +254,11 @@ def _label(label, language):
     if label.get("bin"):
         parts.append(text["in_bin"].format(bin=label["bin"]))
     return ", ".join(parts)
+
+
+def _track(label, language):
+    kind, number = label["track"]
+    return TEXT[language]["track"].format(type=TRACKS[language].get(kind, kind), number=number)
 
 
 def _number(value):
@@ -341,9 +348,34 @@ def _outside(preview, language):
                     first=_clock(bounds["first"], bounds) or f"frame {bounds['first']}",
                     last=_clock(max(bounds["first"], bounds["end"] - 1), bounds)
                     or f"frame {bounds['end'] - 1}"))
+    return _first_ones(found, text)
+
+
+def _first_ones(found, text):
     found = list(dict.fromkeys(found))
     more = len(found) - OUTSIDE_SHOWN
     return found[:OUTSIDE_SHOWN] + ([text["outside_more"].format(count=more)] if more > 0 else [])
+
+
+def _alone(preview, language):
+    """The clips that would stay after the clip linked to them is deleted, in plain words."""
+    text = TEXT[language]
+    deleted = {number for change in preview.changes for number in change.get("deletes", ())}
+    found = []
+    for change in preview.changes:
+        for clip, other in change.get("linked", ()):
+            if other.get("id") in deleted or not clip.get("track") or not other.get("track"):
+                continue
+            places = {}
+            for key, label in (("", clip), ("other_", other)):
+                places[key + "track"] = _track(label, language)
+                places[key + "start"] = _clock(label["start"], label.get("clock")) \
+                    or f"frame {_number(label['start'])}"
+            found.append(text["alone_line"].format(
+                line=change["line"], **places,
+                deleted=text["alone_deleted"].get(clip["track"][0], "« {} »").format(clip["name"]),
+                stays=text["alone_stays"].get(other["track"][0], other["name"])))
+    return _first_ones(found, text)
 
 
 def _position_notes(change, text):

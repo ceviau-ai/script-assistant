@@ -24,7 +24,7 @@ from .config import ConfigError, load_config
 from .i18n import TEXT
 from .meaning_search import find_functions
 from .ollama import ModelError
-from .preview import TIME_LIMIT, run_preview
+from .station import TIME_LIMIT, run_preview
 from .preview_report import make_report
 from .server import create_server
 from .store import StoreError
@@ -215,6 +215,8 @@ def run_server(config):
     try:
         server.serve_forever()
     except KeyboardInterrupt:
+        if server.assistant.jobs.testing:
+            print("\nA test is running: going back to the original timeline first.", flush=True)
         print("\nStopped.")
     finally:
         server.server_close()

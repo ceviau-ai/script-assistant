@@ -100,6 +100,9 @@ These checks reduce risk but are not a full sandbox. TD approval stays required 
 - A test run (step 8) always makes a new preview just before it runs, even if one already exists, because edits made inside the same timeline are not detected.
 - Before each change, a test run confirms that the project and the duplicated timeline are still the current ones, and stops if not.
 - A timeline copy does not protect the Media Pool. Block test runs of scripts that change bins, clips or project settings; those need a duplicate project.
+- A test run only allows functions that a live test proved, one by one, to change the copy and nothing else. The others are refused, including ripple deletion, which was not tested yet.
+- The tool never saves the project. It always goes back to the original timeline, also after a cancel or a problem.
+- A copy is only deleted after a confirmation, and a second one if it was edited since the test.
 - Footage and network volumes are read only.
 - Log who ran what, when, on which project, and the result.
 
@@ -114,6 +117,7 @@ These checks reduce risk but are not a full sandbox. TD approval stays required 
 - When a preview stops early or is uncertain, it says at the top that it is incomplete and must not be approved as it is. The TD page (step 7) must not offer to approve it.
 - **A good preview on one project does not prove that a script is right for every project.** The TD also reads the code before approving a script for the library, and assistants preview every script every time, including approved ones.
 - When a script switches to a timeline that is already open, the preview says so. When it adds a marker to the open timeline, the preview shows its distance from the playhead.
+- When a script deletes a clip or a track, but not the clip linked to it, the preview warns about what would stay alone on the timeline.
 - The preview never guesses a value that only a real change would give, such as the content of a new timeline. It stops there.
 - Only a script that passes the checker can be previewed. It is stopped after a time limit.
 
@@ -141,7 +145,7 @@ For now, use a simple role switch in development. Keep identity in one module so
 5. Preview in Resolve on a throwaway project, written by the tool from the real calls (see "Preview")
 6. Assistant page
 7. TD inbox and library
-8. Test run on a duplicated timeline
+8. Test run on a duplicated timeline (tested live by Claude in PREVIEW_TEST, not yet tried by a person)
    - Keep everything that talks to Resolve in one separate module, so that it can later become a small helper on each station (see "Later"). The rest of the tool must not assume that Resolve is on the same computer.
 
 ## Later
@@ -156,6 +160,7 @@ Not part of the 8 steps. Do not build it before it is asked for.
   - The helper runs the checker again itself before each job, and refuses anything else.
   - Never use Resolve's "Network" scripting setting.
 - **A menu item in Resolve** that opens the page. It does not list or run the scripts themselves.
+- **Test runs in a shared project.** A test run makes its copy the current timeline for a moment, and adds it to the project. Before use in a shared project, decide how to prevent a test run while someone else is working in that project.
 - **A dark interface** in the style of editing software. All colors and sizes are in one file, shared with the main web UI.
 
 ## Done when

@@ -24,6 +24,12 @@ TEXT = {
         "position": "Position : {frame} frames après le début de la timeline, soit {timecode}.",
         "clip_position": "Position dans la timeline : {timecode} (frame {frame}).",
         "more_positions": "... et {count} autre(s) position(s).",
+        "alone": "RESTE SEUL SUR LA TIMELINE : le script supprime un clip, mais pas le clip qui lui "
+                 "est lié",
+        "alone_line": "Ligne {line} : {deleted} ({track}, {start}) serait supprimé, mais {stays} "
+                      "resterait sur la timeline ({other_track}, {other_start}).",
+        "alone_deleted": {"video": "le clip vidéo « {} »", "audio": "le clip audio « {} »"},
+        "alone_stays": {"video": "sa vidéo", "audio": "son audio"},
         "outside": "HORS DE LA TIMELINE : le résultat ne serait pas là où on l'attend",
         "marker": "marker", "clip": "clip",
         "outside_before": "Ligne {line} : un {what} serait à {timecode}, AVANT le début de la "
@@ -76,6 +82,12 @@ TEXT = {
         "position": "Position: {frame} frames after the start of the timeline, which is {timecode}.",
         "clip_position": "Position in the timeline: {timecode} (frame {frame}).",
         "more_positions": "... and {count} other position(s).",
+        "alone": "LEFT ALONE ON THE TIMELINE: the script deletes a clip, but not the clip linked to "
+                 "it",
+        "alone_line": "Line {line}: {deleted} ({track}, {start}) would be deleted, but {stays} would "
+                      "stay on the timeline ({other_track}, {other_start}).",
+        "alone_deleted": {"video": "the video clip \"{}\"", "audio": "the audio clip \"{}\""},
+        "alone_stays": {"video": "its video", "audio": "its audio"},
         "outside": "OUTSIDE THE TIMELINE: the result would not be where you expect it",
         "marker": "marker", "clip": "clip",
         "outside_before": "Line {line}: a {what} would be at {timecode}, BEFORE the start of the "

@@ -9,6 +9,8 @@ In a template, {on} is what is changed, {0} the first value and {into} where it 
     {0:raw}    a text without quotes: a color, a timecode
     {0:track}  uses this value and the next one: "video track 1"
     {0:pairs}  a dict: "Opacity = 50"
+    {0:text}   a text in quotes, or "nothing" if it is empty
+    {old}      the hidden data that a marker has now
 In French, objects come with "le" or "la": templates avoid "de {on}" and "à {on}", which
 would need "du" and "au", unless {on} is always a timeline.
 """
@@ -56,7 +58,7 @@ WORDS = {
         "unnamed": "sans nom", "nothing": "rien", "quote": "« {} »", "true": "oui",
         "false": "non", "also": "Autres valeurs : {values}",
         "current timeline": "la timeline courante", "current bin": "le bin courant",
-        "current": "l'élément courant",
+        "current": "l'élément courant", "no marker": "(aucun marker à cette frame)",
         "other": "Fait un autre changement : {name}. L'outil n'a pas de phrase simple pour cette "
                  "fonction : lire les détails, ou demander au TD.",
     },
@@ -65,7 +67,7 @@ WORDS = {
         "unnamed": "without a name", "nothing": "nothing", "quote": "\"{}\"", "true": "yes",
         "false": "no", "also": "Other values: {values}",
         "current timeline": "the current timeline", "current bin": "the current bin",
-        "current": "the current item",
+        "current": "the current item", "no marker": "(no marker at this frame)",
         "other": "Makes another change: {name}. The tool has no plain sentence for this function: "
                  "read the details, or ask the TD.",
     },
@@ -82,6 +84,12 @@ SENTENCES = {
                              "Deletes the markers of this color on {on}: {0:raw}"),
     "DeleteMarkerAtFrame": ("Supprime le marker à la frame {0} sur {on}",
                             "Deletes the marker at frame {0} on {on}"),
+    "DeleteMarkerByCustomData": (
+        "Supprime le premier marker qui a ces données cachées sur {on} : {0:text}",
+        "Deletes the first marker with this hidden data on {on}: {0:text}"),
+    "UpdateMarkerCustomData": (
+        "Change les données cachées du marker à la frame {0} sur {on} : {old} → {1:text}",
+        "Changes the hidden data of the marker at frame {0} on {on}: {old} → {1:text}"),
     "AddFlag": ("Ajoute un flag {0:raw} sur {on}", "Adds a {0:raw} flag on {on}"),
     "ClearFlags": ("Enlève les flags de cette couleur sur {on} : {0:raw}",
                    "Removes the flags of this color on {on}: {0:raw}"),
@@ -135,6 +143,16 @@ SENTENCES = {
                  "neighbor"),
     "SetEnd": ("Change la fin sur {on} : frame {0}. Peut couper ce clip et écraser son voisin",
                "Changes the end on {on}: frame {0}. Can trim this clip and overwrite its neighbor"),
+    "SetLeftOffset": (
+        "Change le début sur {on}, pour garder {0} frame(s) de média avant. Peut couper ce clip et "
+        "écraser son voisin",
+        "Changes the start on {on}, to keep {0} frame(s) of media before it. Can trim this clip and "
+        "overwrite its neighbor"),
+    "SetRightOffset": (
+        "Change la fin sur {on}, pour garder {0} frame(s) de média après. Peut couper ce clip et "
+        "écraser son voisin",
+        "Changes the end on {on}, to keep {0} frame(s) of media after it. Can trim this clip and "
+        "overwrite its neighbor"),
     "SetPosition": ("Déplace {on}. Position : {0:pairs}", "Moves {on}. Position: {0:pairs}"),
     "SetSpeed": ("Change la vitesse sur {on} : {0:pairs}", "Changes the speed on {on}: {0:pairs}"),
     "SetFades": ("Change les fades sur {on} : {0:pairs}", "Changes the fades on {on}: {0:pairs}"),
@@ -257,6 +275,8 @@ class _Writer(string.Formatter):
             return self.objects([change["object"] for change in self.group])
         if field == "into":
             return self.into()
+        if field == "old":
+            return self.old()
         position = int(field)
         arg = self.args[position]
         self.used.add(position)
@@ -266,6 +286,8 @@ class _Writer(string.Formatter):
             return f"{place} {self.value(self.args[position + 1])}"
         if kind == "kind":
             return self.track(arg)
+        if kind == "text" and arg.get("value") == "":
+            return self.words["nothing"]
         if kind == "raw" and isinstance(arg.get("value"), str) and arg["value"]:
             return arg["value"]
         if kind == "pairs" and "dict" in arg:
@@ -276,6 +298,13 @@ class _Writer(string.Formatter):
     def track(self, arg):
         value = arg.get("value")
         return TRACKS[self.language].get(value) or self.value(arg)
+
+    def old(self):
+        """The hidden data of the marker before the change."""
+        hidden = self.group[0].get("hidden") or {"found": None}
+        if not hidden["found"]:
+            return self.words["unknown" if hidden["found"] is None else "no marker"]
+        return self.words["quote"].format(hidden["old"]) if hidden["old"] else self.words["nothing"]
 
     def into(self):
         first = self.group[0]

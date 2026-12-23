@@ -1,11 +1,13 @@
 """Write, check and preview in the background, one request at a time.
 
 One at a time because an 8 GB Mac cannot do more. Every result goes to the store, so the
-page can be closed or reloaded during the work. Nothing here runs a script for real.
+page can be closed or reloaded during the work. A script only runs for real in a test run, on a
+copy of the timeline: see testrun.py.
 """
 
 import json
 import sys
+import time
 import traceback
 from queue import Queue
 from threading import Lock, Thread
@@ -13,22 +15,27 @@ from threading import Lock, Thread
 from .api_index import index_state, load_index
 from .cancel import Cancelled, Token
 from .ollama import ModelError, chat
-from .preview import run_preview
+from .station import TestRun, delete_copy, finish_run, run_preview, test_run
 from .store import (
-    CANCELLED, DONE, ERROR, FAILED, NO_PREVIEW, PREVIEWING, QUESTION, QUEUED, READY, REFUSED, WRITING,
-    resting,
+    CANCELLED, DELETE, DELETED, DONE, ERROR, FAILED, FINISH, GONE, INTERRUPTED, NO_PREVIEW,
+    PREVIEWING, QUESTION, QUEUED, READY, REFUSED, RUN, RUNNING, THERE, WRITING, now, resting,
 )
 from .writer import ACCEPTED, write_script
 
 STOP = None
+SAVE_EVERY = 1  # seconds, during a script that makes many changes
+CLOSE_WAIT = 5  # seconds
+TEST_WAIT = 150  # seconds, so that a test can go back to the original timeline
 
 
 class Jobs:
-    """ask and preview are only changed by the tests."""
+    """ask, preview, test, finish and delete are only changed by the tests."""
 
-    def __init__(self, config, store, ask=chat, preview=run_preview):
+    def __init__(self, config, store, ask=chat, preview=run_preview, test=test_run,
+                 finish=finish_run, delete=delete_copy):
         self.config, self.store = config, store
         self.ask, self.preview = ask, preview
+        self.test, self.finish, self.delete = test, finish, delete
         self.queue = Queue()
         self.lock = Lock()
         self.current, self.token = None, None  # current: a request, or ("run", number)
@@ -61,6 +68,22 @@ class Jobs:
             else:
                 self.store.move_run(number, [QUEUED], CANCELLED, error="cancelled")
 
+    def add_test(self, number):
+        """A test run, its way back, or the deletion of its copy. It must already be QUEUED."""
+        self.queue.put(("test", number))
+
+    def cancel_test(self, number):
+        """The work then goes back to the original timeline by itself."""
+        with self.lock:
+            if self.current == ("test", number):
+                self.token.cancel()
+            else:
+                self.store.move_test(number, [QUEUED], FAILED, error="cancelled")
+
+    @property
+    def testing(self):
+        return isinstance(self.current, tuple) and self.current[0] == "test"
+
     @property
     def busy(self):
         return self.current is not None or not self.queue.empty()
@@ -76,7 +99,7 @@ class Jobs:
         with self.lock:
             if self.token:
                 self.token.cancel()
-        self.thread.join(timeout=5)
+        self.thread.join(timeout=TEST_WAIT if self.testing else CLOSE_WAIT)
 
     def _work(self):
         while True:
@@ -84,7 +107,7 @@ class Jobs:
             if number is STOP or self.closing:
                 return
             if isinstance(number, tuple):
-                self._work_run(number)
+                (self._work_test if number[0] == "test" else self._work_run)(number)
                 continue
             with self.lock:
                 row = self.store.get(number)
@@ -140,6 +163,66 @@ class Jobs:
         finally:
             with self.lock:
                 self.current, self.token = None, None
+
+    # --- Test runs -----------------------------------------------------------------------
+
+    def _work_test(self, key):
+        number = key[1]
+        with self.lock:
+            row = self.store.test(number)
+            if not self.store.move_test(number, [QUEUED], RUNNING, error="", error_detail="",
+                                        phase="", done=0, total=0):
+                return  # cancelled while it was waiting
+            self.current, self.token = key, Token()
+        run = load_test(row)
+        try:
+            index = load_index(self.config)
+            if index_state(self.config, index) == "missing":
+                self.store.move_test(number, [RUNNING], FAILED if row["action"] == RUN else DONE,
+                                     error="index_missing")
+            elif row["action"] == DELETE:
+                self._delete_copy(row, run, index)
+            else:
+                saver = Saver(self.store, number)
+                if row["action"] == FINISH:
+                    self.finish(self.config, index, run, saver)
+                else:
+                    with self.token.active():
+                        run = self.test(self.config, index, self.store.script(row["script_id"]),
+                                        row["text"], saver)
+                saver.save(run)
+                stuck = run.duplicating and run.result is None
+                self.store.move_test(number, [RUNNING], INTERRUPTED if stuck else DONE,
+                                     **({} if stuck else {"before": ""}))
+        except Exception as error:  # the page must not wait forever
+            traceback.print_exc(file=sys.stderr)
+            copied = self.store.test(number)["copy"]
+            self.store.move_test(
+                number, [RUNNING], DONE if row["action"] == DELETE else
+                INTERRUPTED if copied else FAILED,
+                error="unexpected", error_detail=f"{type(error).__name__}: {error}")
+        finally:
+            with self.lock:
+                self.current, self.token = None, None
+
+    def _delete_copy(self, row, run, index):
+        """The person has confirmed. If the copy was edited since the test, ask again."""
+        question = json.loads(row["question"]) if row["question"] else {}
+        answer = self.delete(self.config, index, run, question.get("accepted"))
+        values = {"question": ""}
+        if answer["status"] == "edited":
+            values["question"] = json.dumps({**answer, "accepted": None})
+        elif answer["status"] == "failed":
+            values.update(error=answer["code"], error_detail=answer["detail"])
+        else:
+            values.update(copy=DELETED if answer["status"] == "deleted" else GONE,
+                          copy_time=now(), copy_by=question.get("by", ""))
+            if answer["status"] == "deleted":
+                run.deletion = {"usage": answer["usage"], "playhead": answer["playhead"]}
+                values["data"] = json.dumps({**vars(run), "before": None}, default=str)
+            if not answer.get("others_kept", True):
+                values["error"] = "others_missing"
+        self.store.move_test(row["id"], [RUNNING], DONE, **values)
 
     def _rest(self, number, status, error, detail=""):
         row = self.store.get(number)
@@ -201,3 +284,42 @@ def problem(preview):
     """Why a preview is not usable: a key of the interface text."""
     return preview.failed or ("checker_changed" if preview.refusals else
                               "timed_out" if preview.timed_out else "no_project")
+
+
+def load_test(row):
+    """The saved TestRun, or None if it had not started."""
+    if not row["data"]:
+        return None
+    run = TestRun(**json.loads(row["data"]))
+    if row["before"]:
+        run.before = json.loads(row["before"])
+    return run
+
+
+class Saver:
+    """Saves a test run as it advances, so that a stop of the program loses nothing important."""
+
+    def __init__(self, store, number):
+        self.store, self.number = store, number
+        self.phase, self.time, self.has_before, self.copying = None, 0, False, False
+
+    def __call__(self, run, done, total):
+        values = {"phase": run.phase, "done": done, "total": total}
+        self.store.move_test(self.number, [RUNNING], RUNNING, **values)
+        moment = time.monotonic()
+        # The order to copy the timeline is saved at once: from here, there is something to undo.
+        if (run.phase, run.duplicating) != (self.phase, self.copying) \
+                or moment - self.time >= SAVE_EVERY:
+            self.phase, self.copying, self.time = run.phase, run.duplicating, moment
+            self.save(run)
+
+    def save(self, run):
+        values = {name: getattr(run, name)
+                  for name in ("project", "project_id", "timeline", "copy_name")}
+        if run.duplicating:
+            values["copy"] = THERE if run.has_copy else ""
+        if run.before is not None and not self.has_before:
+            values["before"], self.has_before = json.dumps(run.before), True
+        data = {**vars(run), "before": None}
+        self.store.move_test(self.number, [RUNNING], RUNNING, data=json.dumps(data, default=str),
+                             **values)

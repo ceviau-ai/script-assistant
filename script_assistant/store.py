@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from .preview import now
 
 DATABASE_NAME = "requests.sqlite3"
-VERSION = 2
+VERSION = 3
 
 QUESTION = "question"  # waits for the answer to the "clip" question
 SEVERAL = "several"  # several tasks in one request: they must be sent one at a time
@@ -37,6 +37,12 @@ MATCHES = ("yes", "no", "unsure")
 # A preview asked from the TD inbox or the library. It never changes the request.
 DONE, FAILED = "done", "failed"
 RUN_BUSY = (QUEUED, PREVIEWING)
+
+# A test run. INTERRUPTED: the program stopped, and the copy may still be open in Resolve.
+RUNNING = "running"
+TEST_BUSY = (QUEUED, RUNNING)
+RUN, FINISH, DELETE = "run", "finish", "delete"  # what is done, or was done last
+THERE, KEPT, DELETED, GONE = "there", "kept", "deleted", "gone"  # the copy
 
 SCHEMA = """
 CREATE TABLE requests (
@@ -147,6 +153,37 @@ CREATE TABLE runs (                      -- previews asked from the TD inbox or 
 CREATE INDEX runs_of_script ON runs (script_id, id);
 """
 
+# What version 3 adds. It is also the log: who tested what, when, where, and the result.
+TEST_SCHEMA = """
+CREATE TABLE test_runs (
+    id INTEGER PRIMARY KEY,
+    script_id INTEGER NOT NULL REFERENCES scripts,
+    user_id TEXT NOT NULL,
+    user_name TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created TEXT NOT NULL,
+    updated TEXT NOT NULL,
+    status TEXT NOT NULL,
+    action TEXT NOT NULL,                -- run, finish or delete
+    phase TEXT NOT NULL DEFAULT '',
+    done INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    project TEXT,
+    project_id TEXT,
+    timeline TEXT,
+    copy_name TEXT NOT NULL DEFAULT '',
+    copy TEXT NOT NULL DEFAULT '',       -- '', there, kept, deleted or gone
+    copy_time TEXT NOT NULL DEFAULT '',  -- when it was kept or deleted
+    copy_by TEXT NOT NULL DEFAULT '',
+    question TEXT NOT NULL DEFAULT '',   -- the copy was edited since the test: what changed
+    data TEXT NOT NULL DEFAULT '',       -- a TestRun, without its first snapshot
+    before TEXT NOT NULL DEFAULT ''      -- that snapshot, only until the comparison is made
+);
+CREATE INDEX test_runs_of_script ON test_runs (script_id, id);
+"""
+
 
 class StoreError(Exception):
     pass
@@ -171,13 +208,14 @@ class Store:
         self.path = folder / DATABASE_NAME
         with self._open() as database:
             version = database.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, VERSION):
+            if version not in range(VERSION + 1):
                 raise StoreError(f"{self.path.name} was made by another version of this tool.")
-            if version == 1:
+            if version not in (0, VERSION):
                 self._backup(database, version)
             if version != VERSION:
                 database.executescript(
-                    f"BEGIN IMMEDIATE; {'' if version else SCHEMA} {LIBRARY_SCHEMA} "
+                    f"BEGIN IMMEDIATE; "
+                    f"{' '.join((SCHEMA, LIBRARY_SCHEMA, TEST_SCHEMA)[version:])} "
                     f"PRAGMA user_version = {VERSION}; COMMIT;")
 
     def _backup(self, database, version):
@@ -221,6 +259,11 @@ class Store:
                     "WHERE id = ?", (resting(row, INTERRUPTED), row["id"]))
             database.execute("UPDATE runs SET status = ?, error = 'interrupted' "
                              "WHERE status IN (?, ?)", (FAILED, *RUN_BUSY))
+            # Only a test that had started to copy the timeline has something to put back.
+            database.execute(
+                "UPDATE test_runs SET status = CASE WHEN action = 'delete' THEN ? "
+                "WHEN copy != '' THEN ? ELSE ? END, error = 'interrupted' "
+                "WHERE status IN (?, ?)", (DONE, INTERRUPTED, FAILED, *TEST_BUSY))
 
     def create(self, user, text, clip, status, replaces=None, error=""):
         time = now()
@@ -315,6 +358,37 @@ class Store:
             f"SELECT * FROM runs WHERE script_id = ? AND id > ? AND {who}"
             f"{' AND preview_id IS NOT NULL' if with_preview else ''} ORDER BY id DESC LIMIT 1",
             script_id, after, *values)
+
+    # --- Test runs -----------------------------------------------------------------------
+
+    def add_test(self, script_id, user, text):
+        with self._open() as database:
+            return database.execute(
+                "INSERT INTO test_runs (script_id, user_id, user_name, text, created, updated, "
+                "status, action) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (script_id, user.id, user.name, text, now(), now(), QUEUED, RUN)).lastrowid
+
+    def test(self, number):
+        return self._one("SELECT * FROM test_runs WHERE id = ?", number)
+
+    def tests(self, script_ids, user_id=None, limit=20):
+        """The tests of these scripts, newest first: of one user, or of everyone."""
+        marks = ", ".join("?" * len(script_ids))
+        return self._all(
+            f"SELECT * FROM test_runs WHERE script_id IN ({marks}) AND (? IS NULL OR user_id = ?) "
+            "ORDER BY id DESC LIMIT ?", *script_ids, user_id, user_id, limit)
+
+    def test_is_busy(self):
+        return self._one("SELECT 1 FROM test_runs WHERE status IN (?, ?)", *TEST_BUSY) is not None
+
+    def move_test(self, number, expected, status, **values):
+        values = {"status": status, "updated": now(), **values}
+        names = ", ".join(f"{name} = ?" for name in values)
+        marks = ", ".join("?" * len(expected))
+        with self._open() as database:
+            return database.execute(
+                f"UPDATE test_runs SET {names} WHERE id = ? AND status IN ({marks})",
+                (*values.values(), number, *expected)).rowcount == 1
 
     # --- TD inbox ------------------------------------------------------------------------
 

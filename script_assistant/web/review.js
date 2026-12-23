@@ -19,7 +19,7 @@ function select(id) {
   refresh();
 }
 
-const isBusy = (data) => Boolean(data && (data.run.busy || (data.review && data.review.run.busy)));
+const isBusy = (data) => Boolean(data && (data.run.busy || testBusy(data) || (data.review && data.review.run.busy)));
 
 async function refresh() {
   clearTimeout(timer);
@@ -122,6 +122,11 @@ function reviewPreviews(review, text, asked, warning, locked) {
   }
   return parts;
 }
+
+/** script: the code to test, or null if it cannot be tested now. */
+const reviewTests = (data, script) => script || data.tests.length ? testsCard(data.tests,
+  `script ${script}`, script && ((values, control) => act("test", { ...values, script }, control)),
+  () => page.draw()) : null;
 
 function checksCard(review) {
   if (!review.script) return null;

@@ -63,3 +63,13 @@ def stoppable(stop):
     else:
         with token._stoppable(stop):
             yield
+
+
+@contextmanager
+def shielded():
+    """Work that must finish even after a cancel: going back to the original timeline."""
+    previous = _current.set(None)
+    try:
+        yield
+    finally:
+        _current.reset(previous)

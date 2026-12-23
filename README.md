@@ -4,8 +4,10 @@ Describe a DaVinci Resolve task in plain French or English. The tool drafts a
 Python script, checks it, previews it, and sends it to a technical director for
 approval. Everything runs locally. See [SPEC.md](SPEC.md) for the full design.
 
-**Status: step 7 of 8, built, not yet tested by a person.** What to try is in
-[TESTING.md](TESTING.md). On a local web page, an assistant describes a task. The tool writes a
+**Status: step 8 of 8, tested live by Claude in PREVIEW_TEST, not yet tried by a person.** 29
+functions are proven in Resolve for [test runs](#which-functions-are-allowed), in one small project.
+Any other is refused. The page itself was only tried with a fake Resolve.
+What to try is in [TESTING.md](TESTING.md). On a local web page, an assistant describes a task. The tool writes a
 script with a local model, checks it, and previews what it would change in the open project.
 The assistant compares the preview with the request, and sends both to the TD. The TD approves,
 rejects or edits the script, and approved scripts join a shared library. The same work can be done from the command line. The preview had a first test
@@ -65,7 +67,8 @@ Open the address it prints. Press Ctrl+C to stop.
 4. Answer "Does the preview match your request?", then **Send to TD**. "No" and "Not sure" can
    be sent too, with a visible flag.
 
-**There is no way to run a script from this page.** Test runs come in step 8.
+The script can also be [tested on a copy of the timeline](#test-runs). **There is no way to run it
+on the open timeline itself.**
 
 - **A script is never sent without a preview.** If Resolve is closed, the script is kept until a
   preview works. The request can always be sent without a script instead.
@@ -116,7 +119,8 @@ code.
 
 `/library` shows the approved scripts: name, description, author, approver, date and Resolve
 version. The author is the person who made the request. Assistants can open a script and preview
-it in the project that is open. **There is no way to run one: that is step 8.**
+it in the project that is open, or [test it on a copy](#test-runs). **There is no way to run one
+on the open timeline itself.**
 
 - The search works in French and in English, by words and by meaning. While the model writes, or
   without Ollama, it uses words only, and says so. Two descriptions, one per language, then help.
@@ -145,9 +149,12 @@ their results can be compared. **The effect on the score of the model was not me
 
 ## Database
 
-Everything is in `data_dir/requests.sqlite3`. The first start of step 7 adds the tables of the TD
-inbox and the library. Just before, it saves a copy beside it, `requests-v1-backup.sqlite3`. An
-older version of the tool cannot open the new database: to go back, use that copy. Git ignores
+Everything is in `data_dir/requests.sqlite3`. The first start of step 7 added the tables of the TD
+inbox and the library, and the first start of step 8 adds the test runs. Just before, the tool saves
+a copy beside it, named after the old version: `requests-v1-backup.sqlite3` or
+`requests-v2-backup.sqlite3`. An older version of the tool cannot open the new database: to go back,
+use that copy. The test runs are also the log: who ran what, when, on which project, and the result.
+Git ignores
 the database and its copies, wherever `data_dir` is.
 
 ## API index
@@ -332,6 +339,10 @@ incomplete.
   with its real values, and never sent. The last line counts what was really sent.
 - Changes that cut, delete, replace or disable something are marked `>>>`, and so is any
   function that was not reviewed.
+- When a script deletes a clip or a track, but not the clip linked to it, a red warning at the top
+  says what would stay alone on the timeline. It does not follow clips that the script moved to
+  another track just before.
+- For the hidden data of a marker (`customData`), it shows the old and the new value.
 - What the script prints is shown apart, because it can be wrong.
 - It says when a script switches to a timeline that is already open, and how far a timeline
   marker would be from the playhead. For a marker on a clip, or in a timeline that is not
@@ -407,19 +418,99 @@ Never compared: what Resolve's functions cannot read, and what the comparison do
 such as node graphs, stills, Fusion compositions and presets. The control only proves that a new
 marker is seen, not every kind of change.
 
+## Test runs
+
+**Test on a copy** is on the request, in the TD inbox and in the library. The script really runs,
+but on a copy of the open timeline. Before each test, the page reminds you to save, because **the
+tool never saves the project**. If Live Save is on in Resolve, Resolve saves by itself.
+
+1. The checker reads the script again, and a new preview is made. If the preview is incomplete, or
+   if one function is not on the reviewed list, nothing runs.
+2. The tool reads the project: timelines, bins, clips and settings.
+3. It copies the timeline, as `<timeline> TEST <date> <time>`. It confirms that the copy is new, is
+   the same as the original, and is the current timeline. If not, it stops.
+4. The script runs. Before each change, the tool confirms that the project and the copy are still
+   the current ones, and that the change is on the copy.
+5. It always goes back to the original timeline, then reads the project again and compares.
+
+The result says what changed on the copy, whether it matches the preview, what happened to linked
+clips, and whether anything changed outside the copy. If the script stopped, took too long or was
+cancelled, it says exactly what was done. A change that was sent but never answered is shown as
+"RESULT UNKNOWN".
+
+- **The copy stays in the project until you delete it.** Deleting asks for a confirmation. If the
+  copy was edited since the test, the tool names the edits and asks again.
+- **Cancel** stops the script between two changes and goes back to the original timeline.
+- One test runs at a time. Do not touch Resolve during it.
+- Stopping the tool with Ctrl+C first goes back to the original. If the tool is killed, the page
+  offers **Go back to the original and compare** at the next start.
+- A test belongs to the person who started it. A TD also sees it, and can delete its copy.
+
+### Which functions are allowed
+
+A copy does not protect everything. For example, the flags of a timeline clip are shared with its
+source clip in the bin. The list is in `script_assistant/testrun_rules.py`:
+
+| Functions | In a test run |
+|---|---|
+| Timeline: `AddMarker`, `DeleteMarkerAtFrame`, `DeleteMarkersByColor`, `DeleteMarkerByCustomData`, `UpdateMarkerCustomData`, `AddTrack`, `DeleteTrack`, `SetTrackName`, `SetTrackEnable`, `SetTrackLock`, `DeleteClips` without ripple, `DeleteGaps`, `MoveItems` | Allowed |
+| Timeline clip: the same five marker functions, `SetClipEnabled`, `SetClipColor`, `ClearClipColor`, `SetProperties`, `SetFades`, `SetStart`, `SetEnd`, `SetLeftOffset`, `SetRightOffset`, `SetPosition` | Allowed |
+| `MediaPool.AppendToTimeline` | Allowed |
+| `DeleteClips` with `rippleDelete` | Refused: not tested yet. The message says so |
+| `SetClipsLinked` | Refused: the video clip also lost its `PitchCorrection` speed value, for a reason that is not known |
+| Flags, and others shared with the source clip | Always refused |
+| Bins, source clips, settings, projects, and any switch of timeline, project or database | Always refused |
+| Anything else | Refused: not reviewed |
+
+The live tests were made on 2026-12-23 with Resolve 21.2.1, on one small timeline. Each function
+was tried with one or two sets of values, not all of them. Only `RotationAngle`, `AudioVolume` and
+Voice Isolation were tried for `SetProperties`. Every test run is still compared, so another effect
+would be shown. When a clip with linked audio was moved or trimmed, its audio followed. When it was
+deleted, alone or with its track, its audio stayed on the timeline: the preview warns about it.
+
+A function is proven by a live test, one at a time:
+
+```bash
+python3 -m evaluation.live_test_run
+```
+
+Without a name, this lists the steps and touches nothing. With the name of a step, **it really
+changes the open project**, only if it is named exactly `PREVIEW_TEST`: it adds a copy, runs one
+small script on it, compares, and deletes the copy. The result is then written by hand in
+`testrun_rules.py`.
+
+### What the comparison does not see
+
+- What Resolve's functions cannot read, such as the content of grades and Fusion compositions. An
+  edit of a grade on the copy is not noticed before its deletion.
+- Resolve gives some values only while a timeline is open, such as Voice Isolation. The copy is
+  therefore compared open with open, or closed with closed. After a script that was stopped, only
+  closed readings exist, and these values are not compared. The result says so.
+- Another person who works in the same project: see "Later" in [SPEC.md](SPEC.md).
+
+While the copy exists, Resolve counts more uses of its source clips. This is expected, and the result
+says so. After the deletion, the tool checks that the counts went back, and puts the playhead back.
+If the playhead was after the last image, it goes to the last image, which is normal.
+
+Only `script_assistant/station.py` gives the rest of the tool access to Resolve, so that this part
+can later move to a helper on each station.
+
 ## Test
 
 ```bash
 python3 -m unittest
 ```
 
+This takes about a minute. If a Mac goes to sleep during the tests, they wait until it wakes up, and
+seem to hang. To avoid this, use `caffeinate -i python3 -m unittest`.
+
 ## Layout
 
 | Path | Contents |
 |---|---|
-| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, preview, TD inbox and library, storage, background work, interface text, web pages |
+| `script_assistant/` | The app: config, server, API index and search, checker, model connection and correction loop, preview, test runs, TD inbox and library, storage, background work, interface text, web pages |
 | `notes/` | One short Markdown file per technical note; copy `TEMPLATE.md` |
-| `evaluation/` | Requests to compare models, their results, and the live test of the preview |
+| `evaluation/` | Requests to compare models, their results, and the live tests of the preview and of the test runs |
 | `TESTING.md` | What a person must still try by hand |
 | `tests/` | Automated tests |
 | `tests/scripts/` | Good and bad scripts for the checker. They are never run. |

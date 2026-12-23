@@ -398,7 +398,8 @@ class ServerRefusesAssistantsTest(TdCase):
     """An assistant calls each TD action directly, without the page."""
 
     ask = test_assistant.HttpTest.ask
-    PLACES = {"inbox": ("open", "edit", "discard", "preview", "approve", "reject", "cancel"),
+    PLACES = {"inbox": ("open", "edit", "discard", "preview", "approve", "reject", "cancel",
+                        "test"),
               "library": ("open", "edit", "discard", "preview", "approve", "withdraw")}
 
     def setUp(self):
@@ -438,7 +439,7 @@ class ServerRefusesAssistantsTest(TdCase):
 
     def test_every_action_is_in_the_test_above(self):
         """A new action must be added there, or to what everyone can do."""
-        everyone = {"library": {"listing", "show", "code", "try_out", "cancel"},
+        everyone = {"library": {"listing", "show", "code", "try_out", "cancel", "test"},
                     "inbox": {"listing", "show"}}
         for place, desk in (("inbox", self.inbox), ("library", self.library)):
             actions = {name for name in dir(desk) if not name.startswith("_")

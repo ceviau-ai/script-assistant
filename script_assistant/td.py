@@ -1,13 +1,14 @@
 """The TD inbox and the script library. The server only translates HTTP to these functions.
 
 Every action of a TD starts with require_td(), so the server refuses an assistant even if the
-request does not come from the page. There is no function that runs a script.
+request does not come from the page. A script only runs for real in a test run, on a copy of the
+timeline: see trials.py.
 
 A TD reviews a "candidate": the code sent by the assistant or the current code of a library
 script, or the last edit that a TD made of it.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from threading import Lock
 
 from .api_search import shared_words
@@ -17,7 +18,7 @@ from .meaning_search import compare
 from .named_values import buried_values, describe_values
 from .ollama import ModelError
 from .page_text import PAGE
-from .preview import Preview
+from .station import Preview
 from .preview_report import view
 from .refusal import NO_INDEX, Refusal
 from .store import CANCELLED, FAILED, RUN_BUSY, SENT, item_text
@@ -147,6 +148,8 @@ class Desk:
     def _review(self, user, candidate):
         """Everything a TD needs to decide."""
         language, text = user.language, PAGE[user.language]
+        # Read before the blocks: if the preview ends in between, the page asks once more.
+        run = self.store.last_run(candidate.script_id) if candidate.script_id else None
         result = {
             "script": candidate.script_id, "edited": "", "code": "", "opened": False,
             "original": "", "values": [], "buried": [], "checks": None, "previews": [],
@@ -170,7 +173,7 @@ class Desk:
         result["checks"] = None if refusals is None else [
             {"line": refusal.line, "reason": refusal.reason[language],
              "fix": refusal.fix[language]} for refusal in refusals]
-        result["run"] = self._run_state(self.store.last_run(candidate.script_id), language)
+        result["run"] = self._run_state(run, language)
         found = self._preview_of(candidate)
         if found:
             result["preview_id"] = found[0]
@@ -264,6 +267,13 @@ class Desk:
             number = self.store.add_run(script_id, user, by_td, text)
         self.app.jobs.add_run(number)
 
+    def _test(self, user, candidate, values):
+        """Run this code on a copy of the open timeline."""
+        self._same(user, candidate, values)
+        if candidate.script_id is None:
+            raise Refusal(PAGE[user.language]["blocks"]["no_script"])
+        self.app.trials.start(user, candidate.script_id, candidate.text, values)
+
     def _approve(self, user, number, values, comment=""):
         """Check everything again, then add the candidate to the library."""
         text = PAGE[user.language]
@@ -335,6 +345,10 @@ class Inbox(Desk):
             self._same(user, candidate, values)
             self.store.reject(number, user, comment)
 
+    def test(self, user, number, values):
+        require_td(user)
+        self._test(user, self._find(user, number), values)
+
     def cancel(self, user, number, values):
         require_td(user)
         script_id = self._find(user, number).script_id
@@ -392,6 +406,7 @@ class Inbox(Desk):
             "decision": decision and {**self.app.decision(user, number, row), "edited": ""},
             "library": {"name": "", "description_fr": "", "description_en": ""},
             "words_only": text["words_only"] if row["words_only"] else "",
+            "tests": self.app.trials.listing(user, candidate.script_id, candidate.original_id),
         }
 
 
@@ -482,6 +497,8 @@ class Library(Desk):
                 "current": version["id"] == item["version_id"],
             } for version in self.store.versions(item["id"])],
             "review": None,
+            "tests": self.app.trials.listing(user, item["script_id"], *(
+                [self._candidate(item).script_id] if user.role == TD else [])),
         }
         if item["withdrawn"]:
             result["withdrawn"] = text["withdrawn_by"].format(
@@ -510,6 +527,16 @@ class Library(Desk):
         if values.get("script") != item["script_id"]:
             raise Refusal(PAGE[user.language]["bad_state"])
         self._start(user, item["script_id"], item["name"])
+
+    def test(self, user, number, values):
+        """The current version. A TD can also test the edit that is not approved yet."""
+        item = self._item(user, number)
+        candidate = self._candidate(item)
+        if user.role != TD or values.get("script") == item["script_id"]:
+            if item["withdrawn"]:
+                raise Refusal(PAGE[user.language]["bad_state"])
+            candidate = replace(candidate, script_id=item["script_id"])
+        self._test(user, candidate, values)
 
     def cancel(self, user, number, values):
         """Stop the preview that this user, or for an edit a TD, waits for."""

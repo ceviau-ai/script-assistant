@@ -1,5 +1,5 @@
 "use strict";
-// The library of approved scripts. There is no way to run one from here: that is step 8.
+// The library of approved scripts. One can be tested on a copy, but not run on the open timeline.
 
 const isTd = document.body.dataset.role === "td";
 let query = "";
@@ -98,6 +98,8 @@ function drawItem() {
     data.preview && !data.withdrawn ? el("div.stack", null,
       previewCard(data.preview, { text: `${data.name}\n${data.description}`,
         asked: T.should_do }), said(data.preview)) : null,
+    reviewTests(data, reviewing && review.edited ? review.script
+      : data.withdrawn ? null : data.script),
     ...(reviewing ? reviewParts(data, review) : []),
     el("section.card.stack", null, el("h2", null, T.versions),
       data.versions.map((version) => {
