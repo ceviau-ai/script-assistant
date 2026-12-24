@@ -1,6 +1,8 @@
 "use strict";
 // The assistant page: requests, previews, and the answer of the TD.
 
+// With postflow, approved.js adds the approved scripts to this page. Alone, it is not loaded.
+const scripts = typeof approved === "object" ? approved : null;
 let selected = Number(location.hash.slice(1)) || null; // null: a new request
 let shown = null; // the last request received
 let editing = false; // changing the text of the request shown
@@ -12,6 +14,7 @@ let turn = 0; // answers to an older question are ignored
 // --- Loading ------------------------------------------------------------------------
 
 function select(id) {
+  if (scripts) scripts.open = null;
   selected = id;
   shown = null;
   editing = false;
@@ -26,15 +29,18 @@ async function refresh() {
   const mine = ++turn;
   let wait = 0;
   try {
-    const [list, request] = await Promise.all([
+    const [list, request, found] = await Promise.all([
       call("/api/requests"),
       selected ? call(`/api/requests/${selected}`) : null,
+      scripts ? scripts.load() : null,
     ]);
     if (mine !== turn) return;
     drawList(list.requests);
+    if (scripts) scripts.receive(found);
     if (request) receive(request);
     const before = atWork;
-    atWork = list.requests.filter((item) => item.busy).length + (testBusy(request) ? 1 : 0);
+    atWork = list.requests.filter((item) => item.busy).length + (testBusy(request) ? 1 : 0)
+      + (scripts && scripts.busy(found.data) ? 1 : 0);
     if (atWork) wait = 1000;
     if (atWork < before) checkProblems(); // Resolve may have answered, for any request
     if ($("alert").textContent === T.lost) alertUser("");
@@ -280,7 +286,11 @@ function sendWithout(request) {
 
 // --- Start --------------------------------------------------------------------------
 
-window.addEventListener("hashchange", () => select(Number(location.hash.slice(1)) || null));
-if (!selected) draw();
+window.addEventListener("hashchange", () => {
+  const script = scripts && location.hash.match(HASH);
+  if (script) scripts.select(Number(script[1]));
+  else select(Number(location.hash.slice(1)) || null);
+});
+if (!selected && !(scripts && scripts.open)) draw();
 refresh();
 checkProblems();

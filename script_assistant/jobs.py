@@ -209,7 +209,10 @@ class Jobs:
         run = load_test(row)
         try:
             index = load_index(self.config)
-            if index_state(self.config, index) == "missing":
+            if self.config.postflow and row["action"] == RUN \
+                    and not self.store.is_approved(row["script_id"]):  # withdrawn while it waited
+                self.store.move_test(number, [RUNNING], FAILED, error="not_approved")
+            elif index_state(self.config, index) == "missing":
                 self.store.move_test(number, [RUNNING], FAILED if row["action"] == RUN else DONE,
                                      error="index_missing")
             elif row["action"] == DELETE:

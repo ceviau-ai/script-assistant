@@ -469,6 +469,11 @@ class Store:
                 f"UPDATE real_runs SET {names} WHERE id = ? AND status IN ({marks})",
                 (*values.values(), number, *expected)).rowcount == 1
 
+    def is_approved(self, script_id):
+        """Is this the current version of a script of the library that is not withdrawn?"""
+        return self._one(self.ITEM + "WHERE script_id = ? AND withdrawn IS NULL",
+                         script_id) is not None
+
     def is_current(self, row):
         """Is the script of this real run still the approved version, and not withdrawn?"""
         item = self.item(row["item_id"])

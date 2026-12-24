@@ -35,6 +35,8 @@ class RealRuns:
         self.app.jobs.add_real(self.store.add_real(item, user))
 
     def _get(self, user, number):
+        if not user.asks and not user.reviews:
+            raise Refusal(PAGE[user.language]["not_for_you"], 403)
         row = self.store.real(number)
         if row is None or user.id != row["user_id"] and user.role != TD:
             raise Refusal(PAGE[user.language]["not_found"], 404)

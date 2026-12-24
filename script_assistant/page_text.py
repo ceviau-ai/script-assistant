@@ -83,6 +83,8 @@ PAGE = {
             "render": "Un script ne peut jamais préparer ou lancer un render. Faites-le à la main "
                       "dans Resolve, dans la page Deliver.",
             "interrupted": "L'outil a été arrêté pendant le travail.",
+            "not_approved": "Seul un script approuvé, dans sa version actuelle, peut être testé ou "
+                            "lancé.",
             "unexpected": "Erreur inattendue de l'outil",
             "index_missing": "L'index de l'API n'est pas encore créé. Ouvrir la page Configuration.",
             "checker_changed": "Le checker refuse maintenant ce script. Changez la demande pour en "
@@ -135,6 +137,12 @@ PAGE = {
         "not_found": "Demande introuvable.",
         "bad_request": "Demande refusée par le serveur.",
         "not_signed": "Cette adresse s'ouvre seulement à partir de postflow.",
+        "not_for_you": "Votre rôle ne donne pas accès à cette page.",
+        "approved_title": "Scripts approuvés",
+        "approved_note": "Un script approuvé peut être faux pour votre projet : faites toujours une "
+                         "preview, et comparez-la avec ce que vous voulez.",
+        "approved_no_run": "Ce script ne peut pas être lancé d'ici : seuls les scripts qui ajoutent "
+                           "au projet, sans rien changer d'autre, peuvent l'être.",
     },
     "en": {
         "notice": "Development version. The model often makes mistakes.",
@@ -207,6 +215,7 @@ PAGE = {
                       "hand in Resolve.",
             "render": "A script can never prepare or start a render. Do it by hand in Resolve, on "
                       "the Deliver page.",
+            "not_approved": "Only an approved script, in its current version, can be tested or run.",
             "interrupted": "The tool was stopped during the work.",
             "unexpected": "Unexpected error in the tool",
             "index_missing": "The API index is not built yet. Open the Configuration page.",
@@ -259,6 +268,12 @@ PAGE = {
         "not_found": "Request not found.",
         "bad_request": "The server refused this request.",
         "not_signed": "This address can only be opened from postflow.",
+        "not_for_you": "Your role does not give access to this page.",
+        "approved_title": "Approved scripts",
+        "approved_note": "An approved script can be wrong for your project: always make a preview, "
+                         "and compare it with what you want.",
+        "approved_no_run": "This script cannot be run from here: only scripts that add to the "
+                           "project, and change nothing else, can be.",
     },
 }
 

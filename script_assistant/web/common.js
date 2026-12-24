@@ -155,7 +155,7 @@ function decided(decision) {
     el("h2", null, decision.title), el("p", null, decision.message),
     decision.comment ? el("p.quote", null, `${T.td_comment}${COLON} ${decision.comment}`) : null,
     decision.edited ? el("p", null, decision.edited) : null,
-    decision.item ? el("p", null, el("a", { href: `/library#${decision.item}` }, T.see_library))
+    decision.link ? el("p", null, el("a", { href: decision.link }, T.see_library))
       : null);
 }
 
@@ -171,7 +171,7 @@ for (const link of document.querySelectorAll("#languages a")) {
 for (const link of document.querySelectorAll("#pages a")) {
   if (link.pathname === location.pathname) link.setAttribute("aria-current", "page");
 }
-$("role").addEventListener("change", async (event) => {
+$("role")?.addEventListener("change", async (event) => {
   try {
     const role = event.target.value;
     await call("/api/role", { role });

@@ -13,6 +13,8 @@ from http.cookies import CookieError, SimpleCookie
 from urllib.parse import parse_qs
 
 from .config import LANGUAGES
+from .page_text import PAGE
+from .refusal import Refusal
 
 ASSISTANT, TD = "assistant", "td"
 COOKIE = "script_assistant_language"
@@ -25,9 +27,42 @@ class User:
     name: str
     role: str  # ASSISTANT or TD
     language: str  # one of config.LANGUAGES
+    job: str = ""  # the role in postflow, or empty when the tool works alone
+
+    @property
+    def signed(self):
+        """Postflow says who this is. The stricter rules are for these users only."""
+        return bool(self.job)
+
+    @property
+    def reviews(self):
+        """Approvals, library and configuration."""
+        return self.role == TD
+
+    @property
+    def asks(self):
+        """The Script Assistant page. Alone, everyone has it, as before."""
+        return not self.job or self.job in ASK_ROLES
+
+    @property
+    def edits_library(self):
+        """The library page. Alone, an assistant can open it too, without its TD part."""
+        return not self.job or self.reviews
 
 
-TD_ROLES = ("td", "boss")  # the postflow roles that can do what a TD does
+ASK_ROLES = ("assistant", "lead", "boss")  # the postflow roles with the Script Assistant page
+TD_ROLES = ("td", "boss")  # those that can do what a TD does. Any other role has nothing
+
+
+def require_td(user):
+    if user.role != TD:
+        raise Refusal(PAGE[user.language]["td_only"], 403)
+
+
+def require_asker(user):
+    if not user.asks:
+        raise Refusal(PAGE[user.language]["not_for_you"], 403)
+
 
 USERS = {ASSISTANT: ("dev", "Dev"), TD: ("dev-td", "Dev TD")}
 
@@ -43,7 +78,7 @@ def current_user(config, headers, query=""):
 def signed_user(values):
     """values come from postflow.Gate.check(). The id never meets one of the users above."""
     return User(f"postflow-{values['User']}", values["Name"],
-                TD if values["Role"] in TD_ROLES else ASSISTANT, values["Lang"])
+                TD if values["Role"] in TD_ROLES else ASSISTANT, values["Lang"], values["Role"])
 
 
 def _cookie(headers, name):

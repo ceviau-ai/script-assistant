@@ -12,12 +12,9 @@ $scripts
 <header>
   <h1>Script Assistant</h1>
   <nav id="pages">
-    <a href="/">$requests</a>
-    $inbox
-    <a href="/library">$library</a>
-    <a href="/status">$settings</a>
+    $links
   </nav>
-  <label class="user" title="$role_note">$user · $role_label <select id="role">$roles</select></label>
+  $user
   <nav id="languages">
     <a href="$path?lang=fr" lang="fr" title="Français" data-lang="fr">FR</a>
     <a href="$path?lang=en" lang="en" title="English" data-lang="en">EN</a>
@@ -25,7 +22,7 @@ $scripts
 </header>
 <div id="problems" role="status"></div>
 <div class="columns">
-  <aside id="list"></aside>
+  $aside
   <main>
     <div id="alert" role="alert"></div>
     <div id="main"></div>

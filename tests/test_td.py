@@ -445,6 +445,8 @@ class ServerRefusesAssistantsTest(TdCase):
         for place, desk in (("inbox", self.inbox), ("library", self.library)):
             actions = {name for name in dir(desk) if not name.startswith("_")
                        and callable(getattr(desk, name)) and name not in ("app", "store")}
+            # Not actions: what approved.py also uses. The server has no address for them.
+            actions -= {"start_preview", "found", "search", "about"}
             self.assertEqual(actions, everyone[place] | set(self.PLACES[place]))
 
     def test_role_switch(self):

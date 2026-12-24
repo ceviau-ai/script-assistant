@@ -100,7 +100,7 @@ function drawItem() {
         asked: T.should_do }), said(data.preview)) : null,
     data.can_run || data.reals.length ? realCard(data.reals, data.can_run && !isBusy(data)
       ? (control) => act("run", { script: data.script }, control) : null, () => page.draw()) : null,
-    reviewTests(data, reviewing && review.edited ? review.script
+    reviewTests(data, reviewing && review.edited && data.can_test_edit ? review.script
       : data.withdrawn ? null : data.script),
     ...(reviewing ? reviewParts(data, review) : []),
     el("section.card.stack", null, el("h2", null, T.versions),

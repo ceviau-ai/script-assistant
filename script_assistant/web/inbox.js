@@ -52,7 +52,7 @@ function drawRequest() {
         : null),
     working(data.run, data.script),
     ...reviewPreviews(data, data.text, T.was_asked, data.words_only, locked),
-    checksCard(data), reviewCode(data, locked), reviewTests(data, locked ? null : data.script),
+    checksCard(data), reviewCode(data, locked), reviewTests(data, locked || !data.can_test ? null : data.script),
     locked ? null : approval(data, data.library, T.approve, true),
   ].filter(Boolean));
 }

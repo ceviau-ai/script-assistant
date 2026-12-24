@@ -35,6 +35,8 @@ class Trials:
         labels = PAGE[user.language]
         if values.get("reminded") is not True:  # the page did not show the reminder to save
             raise Refusal(labels["bad_request"], 400)
+        if user.signed and not self.store.is_approved(script_id):
+            raise Refusal(labels["errors"]["not_approved"], 403)
         self.not_during_a_test(user)
         number = self.store.add_test(script_id, user, text)
         if values.get("low_memory") is True:  # warned, and wants to continue
@@ -48,6 +50,8 @@ class Trials:
             raise Refusal(PAGE[user.language]["test_busy"])
 
     def _get(self, user, number):
+        if not user.edits_library:
+            raise Refusal(PAGE[user.language]["td_only"], 403)
         row = self.store.test(number)
         if row is None or (row["user_id"] != user.id and user.role != TD):
             raise Refusal(PAGE[user.language]["not_found"], 404)

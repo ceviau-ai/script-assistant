@@ -30,6 +30,7 @@ class Config:
     # The settings below can be left out of the file: the tool then works alone, as before.
     login: str = ALONE
     postflow_secret_path: Optional[Path] = None
+    allow_own_approval: bool = False  # with postflow only: approve one's own request
 
     @property
     def postflow(self):
@@ -37,7 +38,8 @@ class Config:
 
 
 KEYS = tuple(Config.__dataclass_fields__)
-DEFAULTS = {"login": ALONE, "postflow_secret_path": "data/postflow_secret"}
+DEFAULTS = {"login": ALONE, "postflow_secret_path": "data/postflow_secret",
+            "allow_own_approval": False}
 MAY_BE_EMPTY = ("resolve_docs_path", "resolve_app_path", "ollama_model", "ollama_search_model")
 
 
@@ -68,8 +70,11 @@ def load_config(path=CONFIG_PATH):
     if type(port) is not int or not 1 <= port <= 65535:
         raise ConfigError("port must be a whole number from 1 to 65535.")
 
+    if type(raw["allow_own_approval"]) is not bool:
+        raise ConfigError("allow_own_approval must be true or false, without quotes.")
+
     for key in KEYS:
-        if key == "port":
+        if key in ("port", "allow_own_approval"):
             continue
         if not isinstance(raw[key], str):
             raise ConfigError(f"{key} must be text.")
@@ -102,4 +107,5 @@ def load_config(path=CONFIG_PATH):
         ollama_search_model=raw["ollama_search_model"].strip(),
         login=raw["login"],
         postflow_secret_path=resolve(raw["postflow_secret_path"]),
+        allow_own_approval=raw["allow_own_approval"],
     )

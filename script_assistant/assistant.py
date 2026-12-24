@@ -11,8 +11,10 @@ from datetime import datetime
 from threading import Lock
 
 from .api_index import INDEX_NAME, index_state, load_index
+from .approved import Approved
 from .clip_question import BIN, TIMELINE, clip_places
 from .i18n import TEXT
+from .identity import require_asker
 from .jobs import Jobs
 from .ollama import ModelError, check_model
 from .page_text import PAGE
@@ -45,6 +47,7 @@ class Assistant:
         self.index, self.index_time = None, None
         self.trials, self.reals = Trials(self), RealRuns(self)
         self.inbox, self.library = Inbox(self), Library(self)
+        self.approved = Approved(self)
 
     def close(self):
         self.jobs.close()
@@ -53,6 +56,7 @@ class Assistant:
 
     def create(self, user, values):
         """A new request. With "replaces", it takes the place of one that was not sent."""
+        require_asker(user)
         text = self.clean_text(user, values.get("text"), "bad_text", 1)
         replaces = values.get("replaces")
         if replaces is not None:
@@ -101,6 +105,8 @@ class Assistant:
     def test(self, user, number, values):
         """Run the script on a copy of the open timeline."""
         row = self._get(user, number)
+        if user.signed:  # only approved scripts, from the library
+            raise Refusal(PAGE[user.language]["errors"]["not_approved"], 403)
         script_id = self._tested(row)
         if script_id is None or values.get("preview") != row["preview_id"]:
             raise Refusal(PAGE[user.language]["bad_state"])
@@ -146,6 +152,7 @@ class Assistant:
                 timeline=current.timeline or text["none"]))
 
     def _get(self, user, number):
+        require_asker(user)
         row = self.store.get(number, user.id) if type(number) is int else None
         if row is None:
             raise Refusal(PAGE[user.language]["not_found"], 404)
@@ -220,6 +227,7 @@ class Assistant:
         return f"{key} {detail}".strip()
 
     def listing(self, user):
+        require_asker(user)
         text = PAGE[user.language]
         result = []
         for row in self.store.list(user.id):
@@ -249,7 +257,7 @@ class Assistant:
             "can_send": status == READY, "can_send_without": status in WITHOUT_SCRIPT,
             "can_preview": status in (READY, NO_PREVIEW), "can_change": status not in BUSY,
             "parts": [], "can_try_anyway": status in (SEVERAL, NOT_POSSIBLE),
-            "can_test": self._tested(row) is not None, "tests": [],
+            "can_test": not user.signed and self._tested(row) is not None, "tests": [],
         }
         if status in BUSY:
             started = datetime.fromisoformat(row["updated"])
@@ -305,11 +313,13 @@ class Assistant:
                   "title": text["decided"]["approved" if decision["approved"] else "rejected"],
                   "message": text["decided_by"].format(name=decision["td"],
                                                        time=decision["decided"][:16]),
-                  "edited": "", "item": None}
+                  "edited": "", "item": None, "link": ""}
         if decision["approved"]:
             version = self.store.version(decision["version_id"])
             if version["script_id"] != row["sent_script"]:
                 result["edited"] = text["td_changed" if row["sent_script"] else "td_wrote"]
             if self.store.item(version["item_id"])["withdrawn"] is None:
                 result["item"] = version["item_id"]
+                result["link"] = f"/library#{version['item_id']}" if user.edits_library \
+                    else f"/#script-{version['item_id']}"
         return result

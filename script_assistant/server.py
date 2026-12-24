@@ -2,8 +2,8 @@
 
 Pages:  /  the assistant page      /inbox  the TD inbox      /library  the approved scripts
         /status  the configuration
-Data:   /api/...  JSON, only for these pages. Who can do what is checked in td.py, by the
-        functions that do the work, and never by the page.
+Data:   /api/...  JSON, only for these pages. Who can do what is checked in td.py, assistant.py,
+        approved.py..., by the functions that do the work, and never by the page.
 """
 
 import json
@@ -25,7 +25,7 @@ from .assistant import Assistant
 from .config import ConfigError
 from .i18n import TEXT
 from .identity import (
-    ASSISTANT, TD, current_user, remember_language, remember_role, signed_user,
+    ASSISTANT, TD, current_user, remember_language, remember_role, require_td, signed_user,
 )
 from .page_text import PAGE
 from .postflow import BadSignature, Gate, read_secret
@@ -41,6 +41,8 @@ PAGES = {  # and their scripts
     "/inbox": ("common.js", "tests.js", "review.js", "inbox.js"),
     "/library": ("common.js", "tests.js", "real.js", "review.js", "library.js"),
 }
+SIGNED_FILES = {**FILES, "/approved.js": "text/javascript"}  # with postflow
+SIGNED_PAGES = {**PAGES, "/": ("common.js", "tests.js", "real.js", "approved.js", "app.js")}
 MAX_BODY = 64 * 1024  # bytes
 # The page loads nothing from elsewhere, and no other page can show it in a frame.
 SECURITY = {
@@ -91,18 +93,36 @@ def render_status(config, lang, error=""):
     return page.substitute(labels, lang=lang, rows=rows, message=message)
 
 
+def render_links(user):
+    """Only what this person can open. The server checks it again when they do."""
+    text = PAGE[user.language]
+    return "\n    ".join(f'<a href="{path}">{escape(text[label])}</a>' for path, label, shown in (
+        ("/", "nav_requests", user.asks), ("/inbox", "nav_inbox", user.reviews),
+        ("/library", "nav_library", user.edits_library),
+        ("/status", "settings", user.edits_library)) if shown)
+
+
+def render_user(user):
+    """The name. Alone, also the switch between the two roles, for development only."""
+    text = PAGE[user.language]
+    if user.signed:
+        return f'<span class="user">{escape(user.name)}</span>'
+    options = "".join(f'<option value="{role}"{" selected" if role == user.role else ""}>'
+                      f'{escape(text["roles"][role])}</option>' for role in (ASSISTANT, TD))
+    return (f'<label class="user" title="{escape(text["role_note"])}">{escape(user.name)} · '
+            f'{escape(text["role"])} <select id="role">{options}</select></label>')
+
+
 def render_page(user, path):
     text = PAGE[user.language]
+    scripts = (SIGNED_PAGES if user.signed else PAGES)[path]
     page = Template((WEB_DIR / "page.html").read_text(encoding="utf-8"))
     return page.substitute(
-        lang=user.language, notice=escape(text["notice"]), settings=escape(text["settings"]),
-        user=escape(user.name), role=user.role, path=path,
-        scripts="\n".join(f'<script src="/{name}" defer></script>' for name in PAGES[path]),
-        requests=escape(text["nav_requests"]), library=escape(text["nav_library"]),
-        inbox=f'<a href="/inbox">{escape(text["nav_inbox"])}</a>' if user.role == TD else "",
-        role_label=escape(text["role"]), role_note=escape(text["role_note"]),
-        roles="".join(f'<option value="{role}"{" selected" if role == user.role else ""}>'
-                      f'{escape(text["roles"][role])}</option>' for role in (ASSISTANT, TD)),
+        lang=user.language, notice=escape(text["notice"]), role=user.role, path=path,
+        user=render_user(user), links=render_links(user),
+        scripts="\n".join(f'<script src="/{name}" defer></script>' for name in scripts),
+        aside='<aside><div id="list"></div><div id="approved"></div></aside>'
+              if user.signed and path == "/" else '<aside id="list"></aside>',
         labels=escape(json.dumps({
             **text, "max_text": MAX_TEXT, "max_code": MAX_CODE, "max_name": MAX_NAME,
             "max_description": MAX_DESCRIPTION}, ensure_ascii=False)))
@@ -151,6 +171,9 @@ def create_server(config, assistant=Assistant):
             if not self.own_host():
                 self.send_error(403)
                 return
+            if not self.user.asks and not self.user.reviews:
+                self.refuse(PAGE[self.user.language]["not_for_you"], 403)
+                return
             try:
                 action(url)
             except Refusal as refusal:
@@ -194,15 +217,19 @@ def create_server(config, assistant=Assistant):
                 return False
 
         def get(self, url):
-            if url.path == "/inbox" and self.user.role != TD:
-                self.redirect("/")
+            home = "/" if self.user.asks else "/inbox"
+            files = SIGNED_FILES if gate else FILES
+            if (url.path == "/" and not self.user.asks
+                    or url.path == "/inbox" and not self.user.reviews
+                    or url.path in ("/library", "/status") and not self.user.edits_library):
+                self.redirect(home)
             elif url.path in PAGES:
                 self.send_body(render_page(self.user, url.path))
             elif url.path == "/status":
                 self.send_body(render_status(config, self.user.language))
-            elif url.path in FILES:
+            elif url.path in files:
                 self.send_body((WEB_DIR / url.path[1:]).read_text(encoding="utf-8"),
-                               kind=FILES[url.path])
+                               kind=files[url.path])
             elif url.path == "/api/requests":
                 self.send_json({"requests": server.assistant.listing(self.user)})
             elif url.path == "/api/problems":
@@ -216,7 +243,12 @@ def create_server(config, assistant=Assistant):
                 asked = parse_qs(url.query)
                 self.send_json(server.assistant.library.listing(
                     self.user, asked.get("q", [""])[0], asked.get("withdrawn") == ["1"]))
-            elif re.fullmatch(r"/api/(inbox|library)/\d{1,15}", url.path):
+            elif url.path == "/api/approved" and gate:
+                asked = parse_qs(url.query)
+                self.send_json(server.assistant.approved.listing(
+                    self.user, asked.get("q", [""])[0]))
+            elif re.fullmatch(r"/api/(inbox|library)/\d{1,15}", url.path) or (
+                    gate and re.fullmatch(r"/api/approved/\d{1,15}", url.path)):
                 _, _, place, number = url.path.split("/")
                 self.send_json(getattr(server.assistant, place).show(self.user, int(number)))
             else:
@@ -247,6 +279,13 @@ def create_server(config, assistant=Assistant):
             if match:
                 self.post_td(getattr(assistant, match[1]), match[1], int(match[2]), match[3],
                              values)
+                return
+            match = re.fullmatch(r"/api/approved/(\d{1,15})/(try|run|cancel)", path)
+            if match and gate:
+                desk = assistant.approved
+                {"try": desk.try_out, "run": desk.run, "cancel": desk.cancel}[match[2]](
+                    self.user, int(match[1]), values)
+                self.send_json(desk.show(self.user, int(match[1])))
                 return
             match = re.fullmatch(r"/api/tests/(\d{1,15})/(cancel|keep|delete|recover)", path)
             if match:
@@ -318,6 +357,8 @@ def create_server(config, assistant=Assistant):
             return values
 
         def build_index(self):
+            if gate:
+                require_td(self.user)
             try:
                 with index_lock:
                     create_index(config)

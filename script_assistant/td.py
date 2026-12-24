@@ -13,7 +13,7 @@ from threading import Lock
 
 from .api_search import shared_words
 from .checker import check_script
-from .identity import TD
+from .identity import TD, require_td
 from .meaning_search import compare
 from .named_values import buried_values, describe_values
 from .ollama import ModelError
@@ -32,11 +32,6 @@ DECIDED_SHOWN = 200
 START_PATH = EXAMPLE_PATH.with_name("start.py")  # to write a script for a request without one
 # Less strict than for the example given to the model: a person reads the results.
 FOUND, FOUND_WORDS = 0.55, 0.5
-
-
-def require_td(user):
-    if user.role != TD:
-        raise Refusal(PAGE[user.language]["td_only"], 403)
 
 
 @dataclass(frozen=True)
@@ -95,9 +90,9 @@ class Desk:
     def _blocks(self, user, candidate):
         """Why this candidate cannot be approved now, in plain words."""
         text = PAGE[user.language]["blocks"]
+        blocks = [text["own_request"]] if self._own(user, candidate) else []
         if candidate.script_id is None:
-            return [text["no_script"]]
-        blocks = []
+            return [*blocks, text["no_script"]]
         refusals = self._checks(candidate.script_id)
         if refusals is None:
             blocks.append(text["no_index"])
@@ -118,6 +113,12 @@ class Desk:
         if not self.store.has_opened(candidate.script_id, user.id):
             blocks.append(text["not_opened"])
         return blocks
+
+    def _own(self, user, candidate):
+        """With postflow, nobody approves what they asked for: not even a boss."""
+        if not user.signed or self.app.config.allow_own_approval:
+            return False
+        return self.store.get(self._origin(candidate))["user_id"] == user.id
 
     def _view(self, number, by, language, note=""):
         preview = Preview(**self.store.preview(number))
@@ -238,7 +239,7 @@ class Desk:
             script_id = self.store.add_draft(user, code, self._origin(candidate),
                                              **candidate.where)
         if not self._checks(script_id) and self.app.current_index() is not None:
-            self._start(user, script_id, candidate.text)
+            self.start_preview(user, script_id, candidate.text)
 
     def discard(self, user, number, values):
         """Go back to the code before the edits."""
@@ -256,9 +257,9 @@ class Desk:
             raise Refusal(PAGE[user.language]["blocks"]["no_script"])
         if self._checks(candidate.script_id):
             raise Refusal(PAGE[user.language]["blocks"]["checker"])
-        self._start(user, candidate.script_id, candidate.text)
+        self.start_preview(user, candidate.script_id, candidate.text)
 
-    def _start(self, user, script_id, text):
+    def start_preview(self, user, script_id, text):
         """Preview in the background, unless this user already waits for the same one."""
         by_td = user.role == TD
         with self.lock:
@@ -408,6 +409,7 @@ class Inbox(Desk):
             "library": {"name": "", "description_fr": "", "description_en": ""},
             "words_only": text["words_only"] if row["words_only"] else "",
             "tests": self.app.trials.listing(user, candidate.script_id, candidate.original_id),
+            "can_test": not user.signed,  # with postflow, only what is approved
         }
 
 
@@ -415,6 +417,12 @@ class Library(Desk):
     """Approved scripts. Assistants see those that are not withdrawn, and can preview them."""
 
     def _item(self, user, number):
+        """For this page. With postflow, assistants have approved.py instead."""
+        if not user.edits_library:
+            raise Refusal(PAGE[user.language]["td_only"], 403)
+        return self.found(user, number)
+
+    def found(self, user, number):
         item = self.store.item(number) if type(number) is int else None
         if item is None or (item["withdrawn"] and user.role != TD):
             raise Refusal(PAGE[user.language]["item_not_found"], 404)
@@ -443,6 +451,11 @@ class Library(Desk):
 
     def listing(self, user, query="", withdrawn=False):
         """The scripts that fit the words or the meaning of the query, best first."""
+        if not user.edits_library:
+            raise Refusal(PAGE[user.language]["td_only"], 403)
+        return self.search(user, query, withdrawn)
+
+    def search(self, user, query="", withdrawn=False):
         items = self.store.items(withdrawn and user.role == TD)
         query, by_meaning = query.strip()[:MAX_NAME], True
         if query:
@@ -473,21 +486,28 @@ class Library(Desk):
         other = "en" if language == "fr" else "fr"
         return item[f"description_{language}"] or item[f"description_{other}"]
 
-    def show(self, user, number):
-        item = self._item(user, number)
-        language, text = user.language, PAGE[user.language]
+    def about(self, user, item):
+        """What everyone can read: never the code. The last preview is the user's own."""
+        language = user.language
         run = self.store.last_run(item["script_id"], user.id)
         mine = self.store.last_run(item["script_id"], user.id, with_preview=True)
-        result = {
+        return {
             "id": item["id"], "name": item["name"], "author": item["author"],
             "description": self._description(item, language), "number": item["number"],
             "edited_by": item["edited_by"], "approver": item["approver"],
             "time": item["approved"][:16],
-            "resolve_version": item["resolve_version"] or text["version_unknown"],
             "values": self._values(item["script_id"], language),
-            "script": item["script_id"],
             "run": self._run_state(run, language),
             "preview": self._view(mine["preview_id"], user.name, language) if mine else None,
+        }
+
+    def show(self, user, number):
+        item = self._item(user, number)
+        language, text = user.language, PAGE[user.language]
+        result = {
+            **self.about(user, item),
+            "resolve_version": item["resolve_version"] or text["version_unknown"],
+            "script": item["script_id"], "can_test_edit": not user.signed,
             "withdrawn": "",
             "versions": [{
                 "number": version["number"], "name": version["name"],
@@ -529,7 +549,7 @@ class Library(Desk):
         item = self._item(user, number)
         if values.get("script") != item["script_id"]:
             raise Refusal(PAGE[user.language]["bad_state"])
-        self._start(user, item["script_id"], item["name"])
+        self.start_preview(user, item["script_id"], item["name"])
 
     def test(self, user, number, values):
         """The current version. A TD can also test the edit that is not approved yet."""
