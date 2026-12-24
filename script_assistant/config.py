@@ -8,6 +8,7 @@ from typing import Optional
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = PROJECT_ROOT / "config.json"
 LANGUAGES = ("fr", "en")
+ALONE, POSTFLOW = "alone", "postflow"  # who says who the user is: see identity.py
 
 
 class ConfigError(Exception):
@@ -26,9 +27,17 @@ class Config:
     ollama_url: str
     ollama_model: str  # empty until set
     ollama_search_model: str  # empty: search by words only
+    # The settings below can be left out of the file: the tool then works alone, as before.
+    login: str = ALONE
+    postflow_secret_path: Optional[Path] = None
+
+    @property
+    def postflow(self):
+        return self.login == POSTFLOW
 
 
 KEYS = tuple(Config.__dataclass_fields__)
+DEFAULTS = {"login": ALONE, "postflow_secret_path": "data/postflow_secret"}
 MAY_BE_EMPTY = ("resolve_docs_path", "resolve_app_path", "ollama_model", "ollama_search_model")
 
 
@@ -47,13 +56,14 @@ def load_config(path=CONFIG_PATH):
     if not isinstance(raw, dict):
         raise ConfigError(f"{path.name} must contain a JSON object.")
 
-    missing = [key for key in KEYS if key not in raw]
+    missing = [key for key in KEYS if key not in raw and key not in DEFAULTS]
     unknown = [key for key in raw if key not in KEYS]
     if missing:
         raise ConfigError(f"Missing settings: {', '.join(missing)}")
     if unknown:
         raise ConfigError(f"Unknown settings: {', '.join(unknown)}")
 
+    raw = {**DEFAULTS, **raw}
     port = raw["port"]
     if type(port) is not int or not 1 <= port <= 65535:
         raise ConfigError("port must be a whole number from 1 to 65535.")
@@ -68,6 +78,8 @@ def load_config(path=CONFIG_PATH):
 
     if raw["language"] not in LANGUAGES:
         raise ConfigError(f"language must be one of: {', '.join(LANGUAGES)}")
+    if raw["login"] not in (ALONE, POSTFLOW):
+        raise ConfigError(f"login must be one of: {ALONE}, {POSTFLOW}")
     if not raw["ollama_url"].startswith(("http://", "https://")):
         raise ConfigError("ollama_url must start with http:// or https://")
 
@@ -88,4 +100,6 @@ def load_config(path=CONFIG_PATH):
         ollama_url=raw["ollama_url"].rstrip("/"),
         ollama_model=raw["ollama_model"].strip(),
         ollama_search_model=raw["ollama_search_model"].strip(),
+        login=raw["login"],
+        postflow_secret_path=resolve(raw["postflow_secret_path"]),
     )

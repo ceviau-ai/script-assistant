@@ -17,3 +17,6 @@ __pycache__/
 *.pyc
 .venv/
 .DS_Store
+
+# The secret shared with postflow
+postflow_secret*

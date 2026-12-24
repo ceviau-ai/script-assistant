@@ -5,6 +5,7 @@ python3 -m script_assistant index             build or rebuild the API index
 python3 -m script_assistant search "request"  search the API index
 python3 -m script_assistant check script.py   check a script, without running it
 python3 -m script_assistant write "request"   ask the model for a script, and check it
+python3 -m script_assistant secret            make the secret shared with postflow
 python3 -m script_assistant preview script.py --request "..."
                                               show what a script would really change in the
                                               open project, without changing anything
@@ -25,6 +26,7 @@ from .i18n import TEXT
 from .meaning_search import find_functions
 from .ollama import ModelError
 from .memory import make_room
+from .postflow import make_secret
 from .station import run_preview
 from .preview_report import make_report
 from .server import create_server
@@ -45,6 +47,7 @@ def main():
     write_parser.add_argument("request", nargs="+")
     write_parser.add_argument("--clip", choices=("bin", "timeline"),
                               help="what \"clip\" means in the request")
+    commands.add_parser("secret", help="make the secret shared with postflow, if there is none")
     preview_parser = commands.add_parser(
         "preview", help="show what a script would change in Resolve, without changing anything")
     preview_parser.add_argument("script", type=Path)
@@ -58,7 +61,9 @@ def main():
     except ConfigError as error:
         sys.exit(f"Config error: {error}")
 
-    if options.command == "index":
+    if options.command == "secret":
+        run_secret(config)
+    elif options.command == "index":
         run_index(config)
     elif options.command == "search":
         run_search(config, " ".join(options.request), max(1, options.limit))
@@ -70,6 +75,16 @@ def main():
         run_preview_command(config, options)
     else:
         run_server(config)
+
+
+def run_secret(config):
+    """The secret itself is never shown."""
+    try:
+        make_secret(config.postflow_secret_path)
+    except ConfigError as error:
+        sys.exit(str(error))
+    print(f"Made: {config.postflow_secret_path}\nOnly this account can read it. Postflow must read "
+          "the same file. Never copy it in Git, a message or a page.")
 
 
 def run_index(config):

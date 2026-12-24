@@ -1,9 +1,11 @@
 """Who is using the page: name, role and language.
 
-Development only: there are two fixed users and no login, so anyone at this computer can
-become the TD. This is the only module that knows who the user is, so the main web UI can
-replace it. It must keep current_user(), and remember_language() and remember_role() if the
-page still offers its own switches. With a real login, remember_role() must go.
+This is the only module that knows who the user is. There are two ways, chosen by "login" in
+config.json:
+- "alone": two fixed users and no login, for development. Anyone at this computer can become the
+  TD, with current_user(), remember_language() and remember_role().
+- "postflow": the main web UI has the login. signed_user() gives the person of a request whose
+  signature was checked by postflow.py. No cookie and no address can change it.
 """
 
 from dataclasses import dataclass
@@ -25,6 +27,8 @@ class User:
     language: str  # one of config.LANGUAGES
 
 
+TD_ROLES = ("td", "boss")  # the postflow roles that can do what a TD does
+
 USERS = {ASSISTANT: ("dev", "Dev"), TD: ("dev-td", "Dev TD")}
 
 
@@ -34,6 +38,12 @@ def current_user(config, headers, query=""):
     if role not in USERS:
         role = ASSISTANT
     return User(*USERS[role], role, _language(config, headers, query))
+
+
+def signed_user(values):
+    """values come from postflow.Gate.check(). The id never meets one of the users above."""
+    return User(f"postflow-{values['User']}", values["Name"],
+                TD if values["Role"] in TD_ROLES else ASSISTANT, values["Lang"])
 
 
 def _cookie(headers, name):

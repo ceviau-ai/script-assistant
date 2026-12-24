@@ -134,6 +134,7 @@ PAGE = {
         "bad_state": "La demande a changé entre-temps. Voici son état actuel.",
         "not_found": "Demande introuvable.",
         "bad_request": "Demande refusée par le serveur.",
+        "not_signed": "Cette adresse s'ouvre seulement à partir de postflow.",
     },
     "en": {
         "notice": "Development version. The model often makes mistakes.",
@@ -257,6 +258,7 @@ PAGE = {
         "bad_state": "The request has changed in the meantime. Here is its current state.",
         "not_found": "Request not found.",
         "bad_request": "The server refused this request.",
+        "not_signed": "This address can only be opened from postflow.",
     },
 }
 

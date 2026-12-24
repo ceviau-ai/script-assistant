@@ -24,8 +24,11 @@ from .api_index import create_index, index_state, load_index
 from .assistant import Assistant
 from .config import ConfigError
 from .i18n import TEXT
-from .identity import ASSISTANT, TD, current_user, remember_language, remember_role
+from .identity import (
+    ASSISTANT, TD, current_user, remember_language, remember_role, signed_user,
+)
 from .page_text import PAGE
+from .postflow import BadSignature, Gate, read_secret
 from .refusal import MAX_TEXT, Refusal
 from .td import MAX_CODE, MAX_DESCRIPTION, MAX_NAME
 
@@ -128,6 +131,7 @@ class Server(ThreadingHTTPServer):
 
 def create_server(config, assistant=Assistant):
     index_lock = Lock()
+    gate = Gate(read_secret(config.postflow_secret_path)) if config.postflow else None
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -139,7 +143,11 @@ def create_server(config, assistant=Assistant):
         def answer(self, action):
             """Refuse what does not come from this page, then answer."""
             url = urlsplit(self.path)
-            self.user = current_user(config, self.headers, url.query)
+            if gate:
+                if not self.signed():
+                    return
+            else:
+                self.user = current_user(config, self.headers, url.query)
             if not self.own_host():
                 self.send_error(403)
                 return
@@ -152,6 +160,30 @@ def create_server(config, assistant=Assistant):
             except Exception:
                 traceback.print_exc(file=sys.stderr)
                 self.send_json({"error": PAGE[self.user.language]["errors"]["unexpected"]}, 500)
+
+        def signed(self):
+            """Postflow mode: read the body and check the signature, before anything else."""
+            text = PAGE[config.language]
+            length = self.headers.get("Content-Length", "0")
+            if self.headers.get("Transfer-Encoding") or not re.fullmatch(r"[0-9]{1,18}", length):
+                self.refuse(text["bad_request"], 400)
+                return False
+            if int(length) > MAX_BODY:
+                self.refuse(text["bad_request"], 413)
+                return False
+            self.body = self.rfile.read(int(length))
+            try:
+                self.user = signed_user(gate.check(self.command, self.path, self.body, self.headers))
+            except BadSignature as reason:
+                print(f"Refused, not signed by postflow: {reason}", file=sys.stderr, flush=True)
+                self.refuse(text["not_signed"], 401)
+                return False
+            return True
+
+        def refuse(self, message, status):
+            """An answer without a known user."""
+            self.close_connection = True
+            self.send_json({"error": message}, status)
 
         def own_host(self):
             """Another website could use a name that leads to this computer."""
@@ -208,7 +240,7 @@ def create_server(config, assistant=Assistant):
                 return
             values = self.read_json()
             assistant = server.assistant
-            if path == "/api/role":
+            if path == "/api/role" and not gate:
                 self.change_role(values)
                 return
             match = re.fullmatch(r"/api/(inbox|library)/(\d{1,15})/(\w+)", path)
@@ -271,10 +303,14 @@ def create_server(config, assistant=Assistant):
         def read_json(self):
             refusal = Refusal(PAGE[self.user.language]["bad_request"], 400)
             try:
-                length = int(self.headers.get("Content-Length", 0))
-                if not 0 <= length <= MAX_BODY:
-                    raise refusal
-                values = json.loads(self.rfile.read(length) or b"{}")
+                if gate:
+                    body = self.body
+                else:
+                    length = int(self.headers.get("Content-Length", 0))
+                    if not 0 <= length <= MAX_BODY:
+                        raise refusal
+                    body = self.rfile.read(length)
+                values = json.loads(body or b"{}")
             except ValueError:
                 raise refusal from None
             if not isinstance(values, dict):
@@ -301,7 +337,7 @@ def create_server(config, assistant=Assistant):
             self.send_header("Content-Length", str(len(body)))
             for name, value in SECURITY.items():
                 self.send_header(name, value)
-            if kind == "text/html":
+            if kind == "text/html" and not gate:
                 cookie = remember_language(self.user.language)
             if cookie:
                 self.send_header("Set-Cookie", cookie)
