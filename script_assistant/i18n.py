@@ -34,6 +34,8 @@ TEXT = {
         "model_unset": "ollama_model est vide dans config.json.",
         "model_missing": "Ce modèle n'est pas installé dans Ollama. L'outil ne le télécharge pas",
         "model_unreachable": "Ollama ne répond pas. Vérifier qu'il est lancé",
+        "model_no_memory": "Pas assez de mémoire libre pour lancer le modèle. Réessayer dans "
+                           "quelques minutes",
         "model_slow": "Le modèle n'a pas répondu à temps",
         "model_failed": "Ollama a renvoyé une erreur",
     },
@@ -70,6 +72,7 @@ TEXT = {
         "model_unset": "ollama_model is empty in config.json.",
         "model_missing": "This model is not installed in Ollama. The tool does not download it",
         "model_unreachable": "Ollama does not answer. Check that it is running",
+        "model_no_memory": "Not enough free memory to start the model. Try again in a few minutes",
         "model_slow": "The model did not answer in time",
         "model_failed": "Ollama returned an error",
     },

@@ -6,6 +6,7 @@ python3 -m script_assistant search "request"  search the API index
 python3 -m script_assistant check script.py   check a script, without running it
 python3 -m script_assistant write "request"   ask the model for a script, and check it
 python3 -m script_assistant secret            make the secret shared with postflow
+python3 -m script_assistant backup FOLDER     make a checked copy of data/, also while it runs
 python3 -m script_assistant preview script.py --request "..."
                                               show what a script would really change in the
                                               open project, without changing anything
@@ -20,6 +21,7 @@ from .api_index import (
     INDEX_NAME, REPORT_NAME, create_index, find_disagreements, index_state, load_index,
 )
 from .api_search import search
+from .backup import BackupError, backup
 from .checker import check_script
 from .config import LOCAL, ConfigError, load_config
 from .i18n import TEXT
@@ -49,6 +51,8 @@ def main():
     write_parser.add_argument("--clip", choices=("bin", "timeline"),
                               help="what \"clip\" means in the request")
     commands.add_parser("secret", help="make the secret shared with postflow, if there is none")
+    backup_parser = commands.add_parser("backup", help="make a checked copy of data/")
+    backup_parser.add_argument("folder", type=Path, help="a folder that exists, on another disk")
     preview_parser = commands.add_parser(
         "preview", help="show what a script would change in Resolve, without changing anything")
     preview_parser.add_argument("script", type=Path)
@@ -64,6 +68,8 @@ def main():
 
     if options.command == "secret":
         run_secret(config)
+    elif options.command == "backup":
+        run_backup(config, options.folder)
     elif options.command == "index":
         run_index(config)
     elif options.command == "search":
@@ -86,6 +92,16 @@ def run_secret(config):
         sys.exit(str(error))
     print(f"Made: {config.postflow_secret_path}\nOnly this account can read it. Postflow must read "
           "the same file. Never copy it in Git, a message or a page.")
+
+
+def run_backup(config, folder):
+    """Exit with 1 if the copy is not good."""
+    try:
+        place, rows = backup(config, folder)
+    except BackupError as error:
+        sys.exit(f"BACKUP FAILED: {error}")
+    print(f"Backup: {place}\nChecked: {rows.get('requests', 0)} requests, "
+          f"{rows.get('scripts', 0)} scripts, {rows.get('items', 0)} in the library.")
 
 
 def run_index(config):

@@ -83,6 +83,15 @@ def installed_models(config):
         raise ModelError("model_failed", "unexpected answer") from None
 
 
+def model_sizes(config):
+    """The size in bytes of the file of each installed model. Raises ModelError."""
+    answer = _send(config, "GET", "/api/tags", None, STATUS_TIMEOUT)
+    try:
+        return {model["name"]: int(model["size"]) for model in answer["models"]}
+    except (KeyError, TypeError, ValueError):
+        raise ModelError("model_failed", "unexpected answer") from None
+
+
 def loaded_models(config):
     """The names of the models that are in memory now. Raises ModelError."""
     answer = _send(config, "GET", "/api/ps", None, STATUS_TIMEOUT)

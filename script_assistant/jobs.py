@@ -15,8 +15,8 @@ from threading import Lock, Thread
 from .api_index import index_state, load_index
 from .cancel import Cancelled, Token
 from .config import LOCAL
-from .memory import make_room
-from .ollama import ModelError, chat
+from .memory import make_room, room_for_model
+from .ollama import ModelError, chat, unload
 from .station import (
     Preview, RealRun, TestRun, closed, delete_copy, finish_real_run, finish_run, prepare, real_run,
     run_preview, test_run, undo_run,
@@ -169,8 +169,17 @@ class Jobs:
                 traceback.print_exc(file=sys.stderr)
                 self._rest(number, ERROR, "unexpected", f"{type(error).__name__}: {error}")
             finally:
+                if self.config.postflow and stage == WRITING:
+                    self._free_model()
                 with self.lock:
                     self.current, self.token = None, None
+
+    def _free_model(self):
+        """The server also does other work: the model does not stay in its memory."""
+        try:
+            unload(self.config)
+        except ModelError as error:  # Ollama also unloads it by itself, after a few minutes
+            print(f"The model is still in memory: {error}", file=sys.stderr, flush=True)
 
     def _work_run(self, key):
         number = key[1]
@@ -400,6 +409,8 @@ class Jobs:
     def _write(self, row, index):
         """Return the number of the accepted script, or None."""
         number, token = row["id"], self.token
+        if self.config.postflow:
+            room_for_model(self.config)
 
         def progress(attempt):
             token.check()
