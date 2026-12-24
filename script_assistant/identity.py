@@ -28,6 +28,7 @@ class User:
     role: str  # ASSISTANT or TD
     language: str  # one of config.LANGUAGES
     job: str = ""  # the role in postflow, or empty when the tool works alone
+    local: bool = True  # their browser is on the computer of the server
 
     @property
     def signed(self):
@@ -78,7 +79,8 @@ def current_user(config, headers, query=""):
 def signed_user(values):
     """values come from postflow.Gate.check(). The id never meets one of the users above."""
     return User(f"postflow-{values['User']}", values["Name"],
-                TD if values["Role"] in TD_ROLES else ASSISTANT, values["Lang"], values["Role"])
+                TD if values["Role"] in TD_ROLES else ASSISTANT, values["Lang"], values["Role"],
+                values["Local"] == "1")
 
 
 def _cookie(headers, name):

@@ -9,6 +9,7 @@ from typing import Optional
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = PROJECT_ROOT / "config.json"
 LANGUAGES = ("fr", "en")
+NONE, LOCAL, HELPER = "none", "local", "helper"  # where Resolve is: see station.py
 ALONE, POSTFLOW = "alone", "postflow"  # who says who the user is: see identity.py
 
 
@@ -32,6 +33,7 @@ class Config:
     login: str = ALONE
     postflow_secret_path: Optional[Path] = None
     allow_own_approval: bool = False  # with postflow only: approve one's own request
+    station: str = LOCAL
     base_address: str = ""  # the start of every address, such as "/script"
 
     @property
@@ -41,7 +43,8 @@ class Config:
 
 KEYS = tuple(Config.__dataclass_fields__)
 DEFAULTS = {"login": ALONE, "postflow_secret_path": "data/postflow_secret",
-            "allow_own_approval": False, "base_address": None}  # None: /script with postflow
+            "allow_own_approval": False, "station": LOCAL,
+            "base_address": None}  # None: /script with postflow
 MAY_BE_EMPTY = ("base_address", "resolve_docs_path", "resolve_app_path", "ollama_model", "ollama_search_model")
 
 
@@ -89,6 +92,10 @@ def load_config(path=CONFIG_PATH):
         raise ConfigError(f"language must be one of: {', '.join(LANGUAGES)}")
     if raw["login"] not in (ALONE, POSTFLOW):
         raise ConfigError(f"login must be one of: {ALONE}, {POSTFLOW}")
+    if raw["station"] == HELPER:
+        raise ConfigError('station "helper" is reserved for later. Use "local" or "none".')
+    if raw["station"] not in (NONE, LOCAL):
+        raise ConfigError(f"station must be one of: {NONE}, {LOCAL}")
     if not re.fullmatch(r"(/[a-z0-9_-]+)*", raw["base_address"]):
         raise ConfigError('base_address must be empty, or look like "/script", with no / at the end.')
     if not raw["ollama_url"].startswith(("http://", "https://")):
@@ -114,5 +121,6 @@ def load_config(path=CONFIG_PATH):
         login=raw["login"],
         postflow_secret_path=resolve(raw["postflow_secret_path"]),
         allow_own_approval=raw["allow_own_approval"],
+        station=raw["station"],
         base_address=raw["base_address"],
     )

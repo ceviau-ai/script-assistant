@@ -59,6 +59,7 @@ class ConfigTest(unittest.TestCase):
             {"port": "8765"}, {"port": True}, {"port": 0}, {"language": "de"},
             {"data_dir": ""}, {"notes_dir": 3}, {"ollama_url": "localhost"}, {"typo": "x"},
             {"login": "none"}, {"allow_own_approval": "true"}, {"allow_own_approval": 1},
+            {"station": "helper"}, {"station": ""}, {"station": "Local"},
             {"base_address": "/script/"}, {"base_address": "script"}, {"base_address": "/a b"},
             {"base_address": "//evil.example"}, {"postflow_secret_path": ""},
         ):

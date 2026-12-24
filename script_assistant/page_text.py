@@ -71,6 +71,10 @@ PAGE = {
         "no_preview_text": "Un script ne peut pas être envoyé sans preview. Corrigez le problème, "
                            "puis refaites la preview. Vous pouvez aussi envoyer la demande sans "
                            "script.",
+        "unpreviewed_title": "Le script est écrit, sans preview",
+        "unpreviewed_text": "Vous pouvez envoyer le script au TD sans preview : ce sera indiqué "
+                            "clairement. Il ne pourra pas être approuvé avant une preview complète.",
+        "send_unpreviewed": "Envoyer au TD sans preview",
         "stopped_title": "Aucun script n'a été écrit",
         "stopped_text": "Votre demande est gardée. Vous pouvez la changer et essayer de nouveau, "
                         "ou l'envoyer au TD sans script.",
@@ -83,6 +87,11 @@ PAGE = {
             "render": "Un script ne peut jamais préparer ou lancer un render. Faites-le à la main "
                       "dans Resolve, dans la page Deliver.",
             "interrupted": "L'outil a été arrêté pendant le travail.",
+            "station_none": "Pas disponible : il n'y a pas de Resolve sur l'ordinateur de cet outil. "
+                            "Une preview, une approbation et un lancement en ont besoin.",
+            "station_remote": "Pas disponible sur cet ordinateur : Resolve est sur l'ordinateur du "
+                              "site. Ouvrez cette page là-bas pour faire ou envoyer une preview, "
+                              "ou pour lancer un script.",
             "not_approved": "Seul un script approuvé, dans sa version actuelle, peut être testé ou "
                             "lancé.",
             "unexpected": "Erreur inattendue de l'outil",
@@ -118,6 +127,7 @@ PAGE = {
         "answer_first": "Répondez d'abord à la question.",
         "sent_title": "Envoyée au TD",
         "sent_script": "Envoyée le {time}, avec le script et la preview ci-dessous.",
+        "sent_no_preview": "Envoyée le {time}, avec le script ci-dessous, SANS preview.",
         "sent_no_script": "Envoyée le {time}, sans script.",
         "sent_note": "Le TD n'a pas encore répondu. Sa décision et son commentaire seront "
                      "affichés ici.",
@@ -204,6 +214,10 @@ PAGE = {
         "no_preview_title": "The script is written, but the preview could not run",
         "no_preview_text": "A script cannot be sent without a preview. Fix the problem, then "
                            "preview again. You can also send the request without a script.",
+        "unpreviewed_title": "The script is written, without a preview",
+        "unpreviewed_text": "You can send the script to the TD without a preview: this will be "
+                            "clearly marked. It cannot be approved before a complete preview.",
+        "send_unpreviewed": "Send to TD without a preview",
         "stopped_title": "No script was written",
         "stopped_text": "Your request is saved. You can change it and try again, or send it to the "
                         "TD without a script.",
@@ -215,6 +229,11 @@ PAGE = {
                       "hand in Resolve.",
             "render": "A script can never prepare or start a render. Do it by hand in Resolve, on "
                       "the Deliver page.",
+            "station_none": "Not available: there is no Resolve on the computer of this tool. A "
+                            "preview, an approval and a run need it.",
+            "station_remote": "Not available on this computer: Resolve is on the computer of the "
+                              "site. Open this page there to make or send a preview, or to run "
+                              "a script.",
             "not_approved": "Only an approved script, in its current version, can be tested or run.",
             "interrupted": "The tool was stopped during the work.",
             "unexpected": "Unexpected error in the tool",
@@ -250,6 +269,7 @@ PAGE = {
         "answer_first": "Answer the question first.",
         "sent_title": "Sent to TD",
         "sent_script": "Sent on {time}, with the script and the preview below.",
+        "sent_no_preview": "Sent on {time}, with the script below, WITHOUT a preview.",
         "sent_no_script": "Sent on {time}, without a script.",
         "sent_note": "The TD has not answered yet. The decision and the comment will be shown "
                      "here.",

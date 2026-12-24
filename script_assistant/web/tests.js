@@ -66,7 +66,7 @@ function testBox(test, redraw, start) {
     test.error ? el("p.box.warn", null, test.error) : null,
     test.low_memory ? lowMemory(test, start) : null,
     test.recover ? el("div.box.danger.stack.tight", null, el("strong", null, test.recover.title),
-      el("p", null, test.recover.text), el("div.row", null, recover)) : null,
+      el("p", null, test.recover.text), el("div.row", null, needsResolve(recover))) : null,
     test.result && !test.recover ? testResult(test.result) : null,
     test.copy ? copyBox(test, redraw) : null);
 }
@@ -129,7 +129,7 @@ function copyBox(test, redraw) {
       : null,
     copy.there && sure && !copy.question ? el("p", null, el("strong", null, T.copy_sure)) : null,
     copy.there ? el("div.row", null, copy.can_keep || copy.question ? keep : null,
-      sure ? yes : ask,
+      needsResolve(sure ? yes : ask),
       sure && !copy.question ? button(T.test_not_now, () => { deleting = null; redraw(); }) : null)
       : null);
 }

@@ -103,7 +103,7 @@ const working = (run, script) => {
 
 /** The previews of a review: the one that counts first, then the assistant's if it differs. */
 function reviewPreviews(review, text, asked, warning, locked) {
-  const again = locked || review.run.busy || !review.script || (review.checks || []).length ? null
+  const again = T.station || locked || review.run.busy || !review.script || (review.checks || []).length ? null
     : button(review.previews.length ? T.preview_again : T.make_preview,
       (event) => act("preview", { script: review.script }, event.currentTarget), "button.end");
   const card = (data, options) => el("div.stack", null,
@@ -111,7 +111,8 @@ function reviewPreviews(review, text, asked, warning, locked) {
   const [first, second] = review.previews;
   if (!first || (review.edited && first.note)) { // this exact code has no preview yet
     const missing = review.script ? el("section.card.row", null,
-      el("p", null, el("strong", null, T.no_preview_yet)), again) : null;
+      el("p", null, el("strong", null, T.no_preview_yet)), again,
+      T.station && !locked ? el("p.soft", null, T.station) : null) : null;
     return [review.run.busy ? null : missing, first ? card(first, { warning: first.note }) : null];
   }
   const parts = [review.two_places ? el("p.box.warn", null, el("strong", null, review.two_places))

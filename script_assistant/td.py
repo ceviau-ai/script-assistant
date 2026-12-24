@@ -18,7 +18,8 @@ from .meaning_search import compare
 from .named_values import buried_values, describe_values
 from .ollama import ModelError
 from .page_text import PAGE
-from .station import Preview
+from .config import NONE
+from .station import Preview, why_not
 from .preview_report import view
 from .realrun_rules import adds_something
 from .refusal import NO_INDEX, Refusal
@@ -99,19 +100,23 @@ class Desk:
         elif refusals:
             blocks.append(text["checker"])
         run = self.store.last_run(candidate.script_id)
-        found = self._preview_of(candidate)
+        found, complete = self._preview_of(candidate), False
         if run and run["status"] in RUN_BUSY:
             blocks.append(text["previewing"])
         elif found is None:
             blocks.append(text["no_preview"])
         else:
             preview = Preview(**self.store.preview(found[0]))
-            if preview.incomplete or not preview.usable:
+            complete = preview.usable and not preview.incomplete
+            if not complete:
                 blocks.append(text["incomplete"])
             if preview.sent_changes:
                 blocks.append(text["sent_changes"])
         if not self.store.has_opened(candidate.script_id, user.id):
             blocks.append(text["not_opened"])
+        why = why_not(self.app.config, user)
+        if why and (self.app.config.station == NONE or not complete):
+            blocks.append(PAGE[user.language]["errors"][why])
         return blocks
 
     def _own(self, user, candidate):
@@ -238,7 +243,8 @@ class Desk:
                     raise Refusal(text["no_change"])
             script_id = self.store.add_draft(user, code, self._origin(candidate),
                                              **candidate.where)
-        if not self._checks(script_id) and self.app.current_index() is not None:
+        if not self._checks(script_id) and self.app.current_index() is not None \
+                and not why_not(self.app.config, user):
             self.start_preview(user, script_id, candidate.text)
 
     def discard(self, user, number, values):
@@ -261,6 +267,7 @@ class Desk:
 
     def start_preview(self, user, script_id, text):
         """Preview in the background, unless this user already waits for the same one."""
+        self.app.need_station(user)
         by_td = user.role == TD
         with self.lock:
             run = self.store.last_run(script_id, None if by_td else user.id)
@@ -319,7 +326,8 @@ class Inbox(Desk):
         return Candidate(
             script_id=draft["script_id"] if draft else row["sent_script"],
             original_id=row["sent_script"],
-            preview=(row["preview_id"], row["user_name"]) if row["sent_script"] else None,
+            preview=(row["preview_id"], row["user_name"])
+            if row["sent_script"] and row["preview_id"] else None,
             text=row["text"], request_id=row["id"], draft=draft)
 
     def _find(self, user, number):
@@ -403,13 +411,14 @@ class Inbox(Desk):
             "time": row["sent"][:16], "clip": row["clip"], "comment": row["comment"],
             "matches": row["matches"] if row["sent_script"] else None,
             "without_script": row["sent_script"] is None,
+            "without_preview": bool(row["sent_script"]) and row["preview_id"] is None,
             **self._review(user, candidate),
             # Here the code shown is the approved one, so the note for the assistant is wrong.
             "decision": decision and {**self.app.decision(user, number, row), "edited": ""},
             "library": {"name": "", "description_fr": "", "description_en": ""},
             "words_only": text["words_only"] if row["words_only"] else "",
             "tests": self.app.trials.listing(user, candidate.script_id, candidate.original_id),
-            "can_test": not user.signed,  # with postflow, only what is approved
+            "can_test": not user.signed and not why_not(self.app.config, user),  # with postflow, only what is approved
         }
 
 
@@ -522,6 +531,7 @@ class Library(Desk):
                 [self._candidate(item).script_id] if user.role == TD else [])),
             "reals": self.app.reals.listing(user, item["id"]),
             "can_run": not item["withdrawn"] and adds_something(item["source"]),
+            "station": not why_not(self.app.config, user),
         }
         if item["withdrawn"]:
             result["withdrawn"] = text["withdrawn_by"].format(

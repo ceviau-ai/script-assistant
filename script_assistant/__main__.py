@@ -21,11 +21,12 @@ from .api_index import (
 )
 from .api_search import search
 from .checker import check_script
-from .config import ConfigError, load_config
+from .config import LOCAL, ConfigError, load_config
 from .i18n import TEXT
 from .meaning_search import find_functions
 from .ollama import ModelError
 from .memory import make_room
+from .page_text import PAGE
 from .postflow import make_secret
 from .station import run_preview
 from .preview_report import make_report
@@ -203,6 +204,8 @@ def run_write(config, request, clip=None):
 
 def run_preview_command(config, options):
     """Exit with 1 if the preview is incomplete, so it must not be approved."""
+    if config.station != LOCAL:
+        sys.exit(PAGE[config.language]["errors"]["station_none"])
     index = load_index(config)
     state = index_state(config, index)
     if state == "missing":
@@ -229,7 +232,9 @@ def run_server(config):
     except OSError as error:
         sys.exit(f"Cannot start on {config.host}:{config.port}: {error}")
 
-    print(f"Script Assistant: http://{config.host}:{config.port} (Ctrl+C to stop)", flush=True)
+    place = f"http://{config.host}:{config.port}{config.base_address}"
+    print(f"Script Assistant: only through postflow, behind {place} (Ctrl+C to stop)"
+          if config.postflow else f"Script Assistant: {place} (Ctrl+C to stop)", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

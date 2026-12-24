@@ -37,6 +37,7 @@ class Trials:
             raise Refusal(labels["bad_request"], 400)
         if user.signed and not self.store.is_approved(script_id):
             raise Refusal(labels["errors"]["not_approved"], 403)
+        self.app.need_station(user)
         self.not_during_a_test(user)
         number = self.store.add_test(script_id, user, text)
         if values.get("low_memory") is True:  # warned, and wants to continue
@@ -74,6 +75,7 @@ class Trials:
         row = self._get(user, number)
         if values.get("confirm") is not True:
             raise Refusal(PAGE[user.language]["bad_request"], 400)
+        self.app.need_station(user)
         if row["copy"] not in (THERE, KEPT):
             raise Refusal(PAGE[user.language]["bad_state"])
         accepted = None
@@ -89,6 +91,7 @@ class Trials:
     def recover(self, user, number, values):
         """After a stop of the program: go back to the original timeline, then compare."""
         self._get(user, number)
+        self.app.need_station(user)
         self.not_during_a_test(user)
         self._move(user, number, [INTERRUPTED], QUEUED, action=FINISH, phase="", error="")
         self.app.jobs.add_test(number)

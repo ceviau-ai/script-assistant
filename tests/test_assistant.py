@@ -631,7 +631,7 @@ class IdentityAndTextTest(unittest.TestCase):
         script = "\n".join(path.read_text(encoding="utf-8")
                            for path in sorted(server.WEB_DIR.glob("*.js")))
         used = set(re.findall(r"\bT\.(\w+)", script)) - {
-            "max_text", "max_code", "max_name", "max_description"}
+            "max_text", "max_code", "max_name", "max_description", "station"}
         self.assertEqual(used - PAGE["en"].keys(), set())
         self.assertNotRegex(script, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
 

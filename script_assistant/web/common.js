@@ -149,6 +149,9 @@ function codeBox(source, { show = T.show_code, hide = T.hide_code, note = T.code
   return el("section", null, toggle, block);
 }
 
+/** For a button that needs Resolve: T.station says why this person has none here. */
+const needsResolve = (control) => control && T.station ? el("p.soft", null, T.station) : control;
+
 const commentField = () => el("textarea", { rows: 2, maxLength: T.max_text });
 
 /** What the TD answered: on the assistant page and in the inbox. */

@@ -14,10 +14,11 @@ from threading import Lock, Thread
 
 from .api_index import index_state, load_index
 from .cancel import Cancelled, Token
+from .config import LOCAL
 from .memory import make_room
 from .ollama import ModelError, chat
 from .station import (
-    Preview, RealRun, TestRun, delete_copy, finish_real_run, finish_run, prepare, real_run,
+    Preview, RealRun, TestRun, closed, delete_copy, finish_real_run, finish_run, prepare, real_run,
     run_preview, test_run, undo_run,
 )
 from .store import (
@@ -44,6 +45,10 @@ class Jobs:
         self.ask, self.preview = ask, preview
         self.test, self.finish, self.delete = test, finish, delete
         self.prepare, self.real, self.finish_real, self.undo = prepare, real, finish_real, undo
+        if config.station != LOCAL:  # whatever a page asks
+            self.preview = self.test = self.finish = self.delete = closed
+            self.prepare = self.real = self.finish_real = self.undo = closed
+        self.unpreviewed = {}  # the requests to write only, and why
         self.queue = Queue()
         self.lock = Lock()
         self.current, self.token = None, None  # current: a request, or ("run", number)
@@ -52,8 +57,12 @@ class Jobs:
         self.thread = Thread(target=self._work, daemon=True)
         self.thread.start()
 
-    def add(self, number):
-        """The request must already be QUEUED."""
+    def add(self, number, no_preview=""):
+        """The request must already be QUEUED. no_preview: why its author cannot have one here."""
+        if no_preview:
+            self.unpreviewed[number] = no_preview
+        else:
+            self.unpreviewed.pop(number, None)
         self.queue.put(number)
 
     def cancel(self, number):
@@ -382,7 +391,10 @@ class Jobs:
         script_id = row["script_id"]
         if not script_id:
             script_id = self._write(row, index)
-        if script_id:
+        why = self.unpreviewed.pop(number, "")
+        if script_id and why:
+            self.store.move(number, [PREVIEWING], NO_PREVIEW, error=why)
+        elif script_id:
             self._preview(row, script_id, index)
 
     def _write(self, row, index):

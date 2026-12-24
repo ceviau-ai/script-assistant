@@ -123,7 +123,7 @@ function draw() {
     parts = [asked(request), sent(request), trouble(request),
       request.preview && preview(request), request.preview && said(request.preview),
       request.code && codeBox(request.code), tests(request), sendForm(request),
-      sendWithout(request)];
+      sendUnpreviewed(request), sendWithout(request)];
   }
   $("main").replaceChildren(...parts.filter(Boolean));
 }
@@ -228,7 +228,8 @@ function previewAgain(request, kind = "button") {
 const preview = (request) => previewCard(request.preview, {
   text: request.text,
   again: request.can_preview ? previewAgain(request, "button.end") : null,
-  warning: request.words_only,
+  warning: [request.words_only, request.can_change && !request.sent && T.station].filter(Boolean)
+    .join(" "),
 });
 
 function tests(request) {
@@ -275,8 +276,20 @@ function sendForm(request) {
   el("div.row", null, submit));
 }
 
+/** The script, but no preview: only when there is no Resolve for this person. */
+function sendUnpreviewed(request) {
+  if (!request.can_send_unpreviewed) return null;
+  const comment = keptComment(request);
+  const send = (values) => (event) => act(`/api/requests/${request.id}/send`,
+    { ...values, comment: comment.value }, event.currentTarget);
+  return el("section.card.stack", null, el("label.field", null, T.comment, comment),
+    el("div.row", null,
+      button(T.send_unpreviewed, send({ without_preview: true }), "button.main"),
+      button(T.send_without, send({ without_script: true }))));
+}
+
 function sendWithout(request) {
-  if (!request.can_send_without) return null;
+  if (!request.can_send_without || request.can_send_unpreviewed) return null;
   const comment = keptComment(request);
   const submit = button(T.send_without, () => act(`/api/requests/${request.id}/send`,
     { without_script: true, comment: comment.value }, submit), "button.main");

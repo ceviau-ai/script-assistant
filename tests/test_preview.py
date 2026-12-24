@@ -617,7 +617,7 @@ main(fake_resolve.connect)
             for code, status in (("", 0), ("print(1 / 0)\n", 1)):
                 script.write_text(START + code)
                 output = io.StringIO()
-                config = SimpleNamespace(language="en", **vars(CONFIG))
+                config = SimpleNamespace(language="en", station="local", **vars(CONFIG))
                 with mock.patch("sys.argv", ["x", "preview", str(script), "--request", "Do it"]), \
                         mock.patch.object(command_line, "load_config", return_value=config), \
                         mock.patch.object(command_line, "load_index", return_value=INDEX), \

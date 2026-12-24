@@ -18,7 +18,7 @@ from .identity import require_asker
 from .jobs import Jobs
 from .ollama import ModelError, check_model
 from .page_text import PAGE
-from .station import Preview, read_place, run_preview
+from .station import Preview, read_place, why_not
 from .preview_report import view
 from .preview_text import FAILED
 from .refusal import MAX_TEXT, NO_INDEX, Refusal
@@ -52,6 +52,15 @@ class Assistant:
     def close(self):
         self.jobs.close()
 
+    def need_station(self, user):
+        """Before anything that uses Resolve. Raises Refusal, with the reason."""
+        why = why_not(self.config, user)
+        if why:
+            raise Refusal(PAGE[user.language]["errors"][why])
+
+    def _write(self, user, number):
+        self.jobs.add(number, why_not(self.config, user))
+
     # --- Actions --------------------------------------------------------------------
 
     def create(self, user, values):
@@ -72,7 +81,7 @@ class Assistant:
         if replaces is not None:
             self.store.move(replaces, [QUESTION, SEVERAL, READY, *WITHOUT_SCRIPT], REPLACED)
         if status == QUEUED:
-            self.jobs.add(number)
+            self._write(user, number)
         return number
 
     @staticmethod
@@ -84,14 +93,14 @@ class Assistant:
         status = self._first_status(self._get(user, number)["text"])
         self._move(user, number, [SEVERAL, NOT_POSSIBLE], status, error="")
         if status == QUEUED:
-            self.jobs.add(number)
+            self._write(user, number)
 
     def answer(self, user, number, values):
         self._get(user, number)
         if values.get("clip") not in (BIN, TIMELINE):
             raise Refusal(PAGE[user.language]["bad_request"], 400)
         self._move(user, number, [QUESTION], QUEUED, clip=values["clip"])
-        self.jobs.add(number)
+        self._write(user, number)
 
     def cancel(self, user, number, values):
         self._get(user, number)
@@ -99,6 +108,7 @@ class Assistant:
 
     def preview_again(self, user, number, values):
         self._get(user, number)
+        self.need_station(user)
         self._move(user, number, [READY, NO_PREVIEW], QUEUED)
         self.jobs.add(number)
 
@@ -126,8 +136,13 @@ class Assistant:
         if values.get("without_script") is True:
             self._move(user, number, WITHOUT_SCRIPT, SENT, sent=now(), comment=comment)
             return
+        if values.get("without_preview") is True and self._can_send_unpreviewed(user, row):
+            self._move(user, number, [NO_PREVIEW], SENT, sent=now(), preview_id=None,
+                       sent_script=row["script_id"], comment=comment)
+            return
         if row["status"] != READY:
             raise Refusal(text["bad_state"])
+        self.need_station(user)
         if values.get("matches") not in MATCHES:
             raise Refusal(text["answer_first"], 400)
         if values.get("preview") != row["preview_id"]:  # the page showed another one
@@ -136,6 +151,11 @@ class Assistant:
         self._check_place(user, Preview(**self.store.preview(row["preview_id"])))
         self._move(user, number, [READY], SENT, sent=now(), sent_script=row["script_id"],
                    matches=values["matches"], comment=comment)
+
+    def _can_send_unpreviewed(self, user, row):
+        """The script without a preview: only when this person cannot have one here."""
+        return bool(why_not(self.config, user) and row["status"] == NO_PREVIEW
+                    and row["script_id"])
 
     def _check_place(self, user, before):
         """The preview is only valid for its project and timeline."""
@@ -194,7 +214,8 @@ class Assistant:
             self.check(self.config)
         except ModelError as error:
             found.append(self.message(error.key, error.detail, user.language))
-        place = self._open_place(index)
+        # No Resolve for this person: nothing to fix, the pages say it beside each button.
+        place = None if why_not(self.config, user) else self._open_place(index)
         if place and place.project_id is None:
             found.append(self._resolve_problem(place, user.language))
         return found
@@ -237,7 +258,8 @@ class Assistant:
             decided = "" if decision is None else "approved" if decision["approved"] \
                 else "rejected"
             if row["status"] == SENT and not decided:
-                flag = text["flags"].get(row["matches"] if row["sent_script"] else "none", "")
+                flag = text["flags"].get("none" if not row["sent_script"] else
+                                         row["matches"] if row["preview_id"] else "no_preview", "")
             result.append({"id": row["id"], "text": row["text"], "status": row["status"],
                            "label": text["decided"][decided] if decided
                            else text["status"][row["status"]], "flag": flag,
@@ -247,17 +269,20 @@ class Assistant:
     def show(self, user, number):
         row = self._get(user, number)
         text = PAGE[user.language]
-        status = row["status"]
+        status, why = row["status"], why_not(self.config, user)
         result = {
             "id": row["id"], "text": row["text"], "clip": row["clip"], "status": status,
             "busy": status in BUSY, "cancelling": self.jobs.cancelling(number),
             "progress": "", "title": "", "message": "", "error": "", "reasons": [],
             "words_only": text["words_only"] if row["words_only"] else "",
             "code": "", "preview": None, "preview_id": row["preview_id"], "sent": None,
-            "can_send": status == READY, "can_send_without": status in WITHOUT_SCRIPT,
-            "can_preview": status in (READY, NO_PREVIEW), "can_change": status not in BUSY,
+            "can_send": status == READY and not why,
+            "can_send_unpreviewed": self._can_send_unpreviewed(user, row),
+            "can_send_without": status in WITHOUT_SCRIPT,
+            "can_preview": status in (READY, NO_PREVIEW) and not why,
+            "can_change": status not in BUSY,
             "parts": [], "can_try_anyway": status in (SEVERAL, NOT_POSSIBLE),
-            "can_test": not user.signed and self._tested(row) is not None, "tests": [],
+            "can_test": not user.signed and not why and self._tested(row) is not None, "tests": [],
         }
         if status in BUSY:
             started = datetime.fromisoformat(row["updated"])
@@ -285,6 +310,12 @@ class Assistant:
                 + problem["reason"][user.language] for problem in json.loads(row["problems"])]
         elif status == NO_PREVIEW:
             result["title"], result["message"] = text["no_preview_title"], text["no_preview_text"]
+            if row["error"] in ("station_none", "station_remote"):
+                result["title"], result["error"] = text["unpreviewed_title"], ""
+            if why:
+                result["error"] = " ".join(filter(None, (
+                    result["error"], text["errors"][why])))
+                result["message"] = text["unpreviewed_text"]
         elif status in (ERROR, CANCELLED, INTERRUPTED):
             result["title"], result["message"] = text["stopped_title"], text["stopped_text"]
         elif status == REPLACED:
@@ -297,7 +328,8 @@ class Assistant:
                                      self.current_index() or NO_INDEX, user.language)
         if status == SENT:
             result["error"] = ""
-            template = text["sent_script" if row["sent_script"] else "sent_no_script"]
+            template = text["sent_no_script" if not row["sent_script"] else
+                            "sent_script" if row["preview_id"] else "sent_no_preview"]
             result["sent"] = {"message": template.format(time=row["sent"][:16]),
                               "matches": row["matches"], "comment": row["comment"],
                               "decision": self.decision(user, number, row)}

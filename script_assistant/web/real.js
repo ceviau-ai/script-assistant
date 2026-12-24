@@ -48,7 +48,7 @@ function realBox(run, redraw) {
     el("p.soft", null, `${run.by} · ${run.time}`),
     run.error ? el("p.box.warn", null, run.error) : null,
     run.recover ? el("div.box.danger.stack.tight", null, el("strong", null, run.recover.title),
-      el("p", null, run.recover.text), el("div.row", null, recover)) : null,
+      el("p", null, run.recover.text), el("div.row", null, needsResolve(recover))) : null,
     run.confirm ? confirmBox(run) : null,
     run.result ? realResult(run.result) : null,
     run.undo ? undoBox(run, redraw) : null);
@@ -71,7 +71,7 @@ function confirmBox(run) {
     confirm.mine ? el("div.box.warn.stack.tight", null,
       el("ul", null, el("li", null, T.real_save), el("li", null, T.real_hands)),
       el("label.check", null, saved, T.real_saved)) : null,
-    el("div.row", null, confirm.mine ? go : null, stop));
+    el("div.row", null, confirm.mine ? needsResolve(go) : null, stop));
 }
 
 const placeList = (place) => el("dl.place", null, place.map(([name, value]) =>
@@ -109,6 +109,6 @@ function undoBox(run, redraw) {
       el("ul", null, undo.lines.map((line) => el("li", null, line)))) : null,
     undo.there && sure && !edited ? el("p", null, el("strong", null,
       T.undo_sure.replace("{count}", undo.count))) : null,
-    undo.there ? el("div.row", null, sure || edited ? yes : ask,
+    undo.there ? el("div.row", null, needsResolve(sure || edited ? yes : ask),
       sure && !edited ? button(T.test_not_now, () => { undoing = null; redraw(); }) : null) : null);
 }

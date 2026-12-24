@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 from .api_docs import DocsError
 from .api_index import create_index, index_state, load_index
 from .assistant import Assistant
-from .config import ConfigError
+from .config import LOCAL, ConfigError
 from .i18n import TEXT
 from .identity import (
     ASSISTANT, TD, current_user, remember_language, remember_role, require_td, signed_user,
@@ -30,6 +30,7 @@ from .identity import (
 from .page_text import PAGE
 from .postflow import BadSignature, Gate, read_secret
 from .refusal import MAX_TEXT, Refusal
+from .station import why_not
 from .td import MAX_CODE, MAX_DESCRIPTION, MAX_NAME
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -72,8 +73,11 @@ def config_status(config, text):
         docs_state = "unset"
     else:
         docs_state = "ok" if docs.is_file() else "missing"
+    # Working alone at the computer of Resolve, there is nothing to say about it.
+    station = [("station", "configured", config.station)] \
+        if config.postflow or config.station != LOCAL else []
     return [
-        ("resolve_docs", docs_state, str(docs or "")),
+        *station, ("resolve_docs", docs_state, str(docs or "")),
         ("api_index", *index_status(config, text)),
         ("notes", "ok" if config.notes_dir.is_dir() else "missing", str(config.notes_dir)),
         ("model", "configured" if config.ollama_model else "unset", config.ollama_model),
@@ -114,7 +118,8 @@ def render_user(user):
             f'{escape(text["role"])} <select id="role">{options}</select></label>')
 
 
-def render_page(user, path, base):
+def render_page(config, user, path):
+    base, why = config.base_address, why_not(config, user)
     text = PAGE[user.language]
     scripts = (SIGNED_PAGES if user.signed else PAGES)[path]
     page = Template((WEB_DIR / "page.html").read_text(encoding="utf-8"))
@@ -125,7 +130,7 @@ def render_page(user, path, base):
         aside='<aside><div id="list"></div><div id="approved"></div></aside>'
               if user.signed and path == "/" else '<aside id="list"></aside>',
         labels=escape(json.dumps({
-            **text, "max_text": MAX_TEXT, "max_code": MAX_CODE, "max_name": MAX_NAME,
+            **text, "station": text["errors"][why] if why else "", "max_text": MAX_TEXT, "max_code": MAX_CODE, "max_name": MAX_NAME,
             "max_description": MAX_DESCRIPTION}, ensure_ascii=False)))
 
 
@@ -232,7 +237,7 @@ def create_server(config, assistant=Assistant):
                     or url.path in ("/library", "/status") and not self.user.edits_library):
                 self.redirect(home)
             elif url.path in PAGES:
-                self.send_body(render_page(self.user, url.path, base))
+                self.send_body(render_page(config, self.user, url.path))
             elif url.path == "/status":
                 self.send_body(render_status(config, self.user.language))
             elif url.path in files:

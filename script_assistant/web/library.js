@@ -90,7 +90,7 @@ function drawItem() {
         el("span.soft.end", null, `${T.version_number} ${data.number}`)),
       el("p.quote", null, data.description), facts(data), valuesCard(data.values),
       el("p.soft", null, T.library_note),
-      el("div.row", null, data.withdrawn ? null : [preview, toggle],
+      el("div.row", null, data.withdrawn ? null : [needsResolve(preview), toggle],
         review && !reviewing ? button(T.edit, startEdit) : null,
         review && !data.withdrawn ? withdrawButton() : null),
       data.withdrawn ? null : block),
@@ -98,9 +98,9 @@ function drawItem() {
     data.preview && !data.withdrawn ? el("div.stack", null,
       previewCard(data.preview, { text: `${data.name}\n${data.description}`,
         asked: T.should_do }), said(data.preview)) : null,
-    data.can_run || data.reals.length ? realCard(data.reals, data.can_run && !isBusy(data)
+    data.can_run || data.reals.length ? realCard(data.reals, data.can_run && data.station && !isBusy(data)
       ? (control) => act("run", { script: data.script }, control) : null, () => page.draw()) : null,
-    reviewTests(data, reviewing && review.edited && data.can_test_edit ? review.script
+    reviewTests(data, !data.station ? null : reviewing && review.edited && data.can_test_edit ? review.script
       : data.withdrawn ? null : data.script),
     ...(reviewing ? reviewParts(data, review) : []),
     el("section.card.stack", null, el("h2", null, T.versions),

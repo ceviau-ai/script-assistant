@@ -29,6 +29,7 @@ class RealRuns:
 
     def start(self, user, item):
         """Make the preview to confirm. item is a row of the library that is not withdrawn."""
+        self.app.need_station(user)
         self.app.trials.not_during_a_test(user)
         for row in self.store.reals(item["id"], user.id):  # an older question is not valid any more
             self.store.move_real(row["id"], [WAITING], FAILED, error="cancelled")
@@ -52,6 +53,7 @@ class RealRuns:
         text = PAGE[user.language]
         if user.id != row["user_id"]:  # the other person did not read it
             raise Refusal(text["not_found"], 404)
+        self.app.need_station(user)
         if values.get("confirm") is not True or values.get("saved") is not True:
             raise Refusal(text["bad_request"], 400)
         if row["status"] != WAITING or values.get("digest") != load_real(row).digest:
@@ -74,6 +76,7 @@ class RealRuns:
     def recover(self, user, number, values):
         """After a stop of the program: compare, to know what was added."""
         self._get(user, number)
+        self.app.need_station(user)
         self.app.trials.not_during_a_test(user)
         self._move(user, number, [INTERRUPTED], QUEUED, action=FINISH, phase="", error="")
         self.app.jobs.add_real(number)
@@ -81,6 +84,7 @@ class RealRuns:
     def undo(self, user, number, values):
         """Only after a confirmation, and a second one if something was edited since."""
         row = self._get(user, number)
+        self.app.need_station(user)
         text = PAGE[user.language]
         if values.get("confirm") is not True:
             raise Refusal(text["bad_request"], 400)

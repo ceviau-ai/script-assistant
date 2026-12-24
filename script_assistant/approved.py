@@ -8,6 +8,7 @@ from .identity import require_asker
 from .page_text import PAGE
 from .realrun_rules import adds_something
 from .refusal import Refusal
+from .station import why_not
 from .store import RUN_BUSY
 
 
@@ -35,6 +36,7 @@ class Approved:
             **self.library.about(user, item), "script": item["script_id"],
             "reals": self.app.reals.listing(user, item["id"]),
             "can_run": adds_something(item["source"]),
+            "station": not why_not(self.app.config, user),
         }
 
     def try_out(self, user, number, values):

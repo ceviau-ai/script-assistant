@@ -229,7 +229,8 @@ class ThroughPostflowTest(PostflowCase):
 
     def test_roles_and_names(self):
         for who, (number, name, role, language) in PEOPLE.items():
-            user = signed_user({"User": str(number), "Name": name, "Role": role, "Lang": language})
+            user = signed_user({"User": str(number), "Name": name, "Role": role, "Lang": language,
+                        "Local": "1"})
             self.assertEqual((user.id, user.name, user.language),
                              (f"postflow-{number}", name, language))
             self.assertEqual(user.role, TD if role in ("td", "boss") else ASSISTANT)

@@ -21,7 +21,8 @@ ONE_EACH = ("robin", "sasha", "noa", "alex", *NOTHING)  # one person for each ro
 
 def person(login):
     number, name, role, language = PEOPLE[login]
-    return signed_user({"User": str(number), "Name": name, "Role": role, "Lang": language})
+    return signed_user({"User": str(number), "Name": name, "Role": role, "Lang": language,
+                        "Local": "1"})
 
 
 class RolesCase(PostflowCase):

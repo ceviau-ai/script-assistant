@@ -91,14 +91,14 @@ const approved = {
         el("p.quote", null, data.description),
         el("dl.place", null, [...facts, ...data.values].map(([name, value]) =>
           el("div", null, el("dt", null, name + COLON), el("dd", null, value)))),
-        el("p.soft", null, T.approved_note), el("div.row", null, preview)),
+        el("p.soft", null, T.approved_note), el("div.row", null, needsResolve(preview))),
       data.run.busy ? el("section.card.row", { role: "status" },
         el("p.working", null, data.run.progress), cancel)
         : data.run.problem ? el("p.box.warn", null, data.run.problem) : null,
       data.preview ? el("div.stack", null, previewCard(data.preview,
         { text: `${data.name}\n${data.description}`, asked: T.should_do }), said(data.preview))
         : null,
-      data.can_run || data.reals.length ? realCard(data.reals, data.can_run && !this.busy(data)
+      data.can_run || data.reals.length ? realCard(data.reals, data.can_run && data.station && !this.busy(data)
         ? (control) => this.act("run", control) : null, () => this.draw())
         : el("p.box.info", null, T.approved_no_run),
     ].filter(Boolean));

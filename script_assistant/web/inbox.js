@@ -49,6 +49,8 @@ function drawRequest() {
         `${data.matches === "yes" ? "" : "⚑ "}${T.assistant_answer}${COLON} ${T.match[data.matches]}`))
         : null,
       data.without_script ? el("p.box.warn", null, el("strong", null, `⚑ ${T.no_script_title}`))
+        : null,
+      data.without_preview ? el("p.box.warn", null, el("strong", null, `⚑ ${T.no_preview_sent}`))
         : null),
     working(data.run, data.script),
     ...reviewPreviews(data, data.text, T.was_asked, data.words_only, locked),
