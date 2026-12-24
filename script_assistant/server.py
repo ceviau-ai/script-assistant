@@ -42,7 +42,8 @@ PAGES = {  # and their scripts
     "/inbox": ("common.js", "tests.js", "review.js", "inbox.js"),
     "/library": ("common.js", "tests.js", "real.js", "review.js", "library.js"),
 }
-SIGNED_FILES = {**FILES, "/approved.js": "text/javascript"}  # with postflow
+SIGNED_FILES = {**FILES, "/approved.js": "text/javascript", "/postflow.js": "text/javascript",
+                "/postflow.css": "text/css"}  # with postflow
 SIGNED_PAGES = {**PAGES, "/": ("common.js", "tests.js", "real.js", "approved.js", "app.js")}
 MAX_BODY = 64 * 1024  # bytes
 # The page loads nothing from elsewhere, and no other page can show it in a frame.
@@ -84,8 +85,8 @@ def config_status(config, text):
     ]
 
 
-def render_status(config, lang, error=""):
-    base = config.base_address
+def render_status(config, user, error=""):
+    base, lang = config.base_address, user.language
     text = TEXT[lang]
     rows = "\n".join(
         f"<tr><td>{escape(text[item])}</td><td>{escape(text[state])}</td>"
@@ -95,13 +96,58 @@ def render_status(config, lang, error=""):
     labels = {key: escape(value) for key, value in text.items()}
     page = Template((WEB_DIR / "status.html").read_text(encoding="utf-8"))
     message = f'<p role="alert">{escape(error)}</p>' if error else ""
-    return page.substitute(labels, lang=lang, rows=rows, message=message, base=base)
+    if user.signed:
+        top = (f'<header>{render_back(user)}<h1>Script Assistant</h1>'
+               f'<nav id="pages">{render_links(user, base, "/status")}</nav>{render_user(user)}'
+               f'{render_choices(user)}</header><main>')
+        bottom = (f'<p id="alert" role="alert"></p><p><button type="button" id="build" '
+                  f'data-lost="{escape(PAGE[lang]["lost"])}">{labels["build"]}</button></p></main>')
+    else:
+        top = (f'<nav><a href="{base}/status?lang=fr" lang="fr">Français</a> · '
+               f'<a href="{base}/status?lang=en" lang="en">English</a></nav>\n'
+               f'<p><a href="{base}/">{labels["back"]}</a></p>\n<h1>Script Assistant</h1>')
+        bottom = (f'<form method="post" action="{base}/index?lang={lang}"><p><button>'
+                  f'{labels["build"]}</button></p></form>')
+    return page.substitute(labels, lang=lang, rows=rows, message=message, base=base, top=top,
+                           bottom=bottom, head=render_head(user, base))
 
 
-def render_links(user, base):
+def render_head(user, base):
+    """With postflow, its colours. Its script is not deferred: the first colours must be right."""
+    return (f'<link rel="stylesheet" href="{base}/postflow.css">\n'
+            f'<script src="{base}/postflow.js"></script>') if user.signed else ""
+
+
+def render_back(user):
+    """To the start page of postflow, which is not under base_address."""
+    return f'<a id="back" href="/">← {escape(PAGE[user.language]["back_to_postflow"])}</a>' \
+        if user.signed else ""
+
+
+def render_choices(user, path=""):
+    """Alone, the two languages, kept in a cookie. With postflow, what its other pages have."""
+    text = PAGE[user.language]
+    if not user.signed:
+        return (f'<nav id="languages">\n'
+                f'    <a href="{path}?lang=fr" lang="fr" title="Français" data-lang="fr">FR</a>\n'
+                f'    <a href="{path}?lang=en" lang="en" title="English" data-lang="en">EN</a>\n'
+                f'  </nav>')
+    languages = "".join(
+        f'<button type="button" data-lang="{code}" lang="{code}" title="{name}" '
+        f'aria-pressed="{str(code == user.language).lower()}">{code.upper()}</button>'
+        for code, name in (("en", "English"), ("fr", "Français")))
+    themes = "".join(f'<button type="button" data-theme="{theme}">{escape(text[theme])}</button>'
+                     for theme in ("light", "dark"))
+    return (f'<div id="themes" role="group" aria-label="{escape(text["theme"])}">{themes}</div>\n'
+            f'  <div id="languages" role="group" aria-label="{escape(text["language"])}">'
+            f'{languages}</div>')
+
+
+def render_links(user, base, here=""):
     """Only what this person can open. The server checks it again when they do."""
     text = PAGE[user.language]
-    return "\n    ".join(f'<a href="{base}{path}">{escape(text[label])}</a>' for path, label, shown in (
+    return "\n    ".join(f'<a href="{base}{path}"{" aria-current=page" if path == here else ""}>'
+        f'{escape(text[label])}</a>' for path, label, shown in (
         ("/", "nav_requests", user.asks), ("/inbox", "nav_inbox", user.reviews),
         ("/library", "nav_library", user.edits_library),
         ("/status", "settings", user.edits_library)) if shown)
@@ -125,7 +171,8 @@ def render_page(config, user, path):
     page = Template((WEB_DIR / "page.html").read_text(encoding="utf-8"))
     return page.substitute(
         lang=user.language, notice=escape(text["notice"]), role=user.role,
-        path=base + path, base=base, user=render_user(user), links=render_links(user, base),
+        base=base, head=render_head(user, base), back=render_back(user),
+        choices=render_choices(user, base + path), user=render_user(user), links=render_links(user, base),
         scripts="\n".join(f'<script src="{base}/{name}" defer></script>' for name in scripts),
         aside='<aside><div id="list"></div><div id="approved"></div></aside>'
               if user.signed and path == "/" else '<aside id="list"></aside>',
@@ -239,7 +286,7 @@ def create_server(config, assistant=Assistant):
             elif url.path in PAGES:
                 self.send_body(render_page(config, self.user, url.path))
             elif url.path == "/status":
-                self.send_body(render_status(config, self.user.language))
+                self.send_body(render_status(config, self.user))
             elif url.path in files:
                 self.send_body((WEB_DIR / url.path[1:]).read_text(encoding="utf-8"),
                                kind=files[url.path])
@@ -376,9 +423,14 @@ def create_server(config, assistant=Assistant):
                 with index_lock:
                     create_index(config)
             except DocsError as error:
-                self.send_body(render_status(config, self.user.language, str(error)), 500)
+                if gate:
+                    raise Refusal(str(error), 500) from None
+                self.send_body(render_status(config, self.user, str(error)), 500)
                 return
-            self.redirect(f"/status?lang={self.user.language}")
+            if gate:
+                self.send_json({})
+            else:
+                self.redirect(f"/status?lang={self.user.language}")
 
         def send_json(self, values, status=200, cookie=None):
             self.send_body(json.dumps(values, ensure_ascii=False), status, "application/json",

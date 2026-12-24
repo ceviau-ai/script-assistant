@@ -1,0 +1,86 @@
+/* Only with postflow, after style.css: the colours, sizes and shapes of its other pages.
+   The colours are those of web/pages/style.css in postflow. */
+:root, :root[data-theme=dark] {
+  color-scheme: dark; font-size: 14px;
+  --gap: #111; --top: #1b1b1b; --bar: #1d1d1d; --panel2: #2e2e2e; --hover: #3a3a3a;
+  --strong: #f0f0f0; --sel: #5b8fc2; --sel-text: #9cc0e4; --sel-bg: #1d2b3a; --row: #2c3d4f;
+  --row-text: #fff; --go: #2680dd; --go2: #3b93ee; --page: #9c79a8;
+  --back: #1a1a1a; --card: #232323; --text: #d8d8d8; --soft: #9a9a9a; --line: #3b3b3b;
+  --accent: #9cc0e4; --on-accent: #fff; --accent-back: #1d2b3a;
+  --danger: #f08c78; --danger-back: #3a211d; --warn: #ffd98a; --warn-back: #4a3a12;
+  --ok: #7fb58a; --code: #1a1a1a;
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --gap: #d3d6da; --top: #fff; --bar: #f3f4f6; --panel2: #f4f5f7; --hover: #e6e9ed;
+  --strong: #15171a; --sel: #2d74bd; --sel-text: #1d5fa3; --sel-bg: #e3eefa; --row: #dbe8f6;
+  --row-text: #12304f; --go: #1f6fc4; --go2: #185ea9;
+  --back: #fff; --card: #fff; --text: #2b2e33; --soft: #646a73; --line: #c6cad0;
+  --accent: #1d5fa3; --on-accent: #fff; --accent-back: #e3eefa;
+  --danger: #b8371f; --danger-back: #fbeae6; --warn: #6b4a00; --warn-back: #fff1cc;
+  --ok: #2f7a45; --code: #f4f5f7;
+}
+html, body { background: var(--gap); }
+body { display: flex; flex-direction: column; min-height: 100vh; margin: 0;
+  font: 13.5px/1.45 -apple-system, "Segoe UI", sans-serif; }
+h1, h2, h3 { color: var(--strong); font-weight: 600; }
+h1 { font-size: 15px; }
+h2 { font-size: 15px; }
+h3 { font-size: 13px; }
+.box h2, .box h3 { color: inherit; }
+.notice { position: static; padding: 3px 12px; font-size: 12.5px; }
+
+header { position: sticky; top: 0; z-index: 1; gap: 6px 14px; min-height: 38px; padding: 4px 12px;
+  background: var(--top); border: 0; }
+header h1 { padding-left: 9px; border-left: 3px solid var(--page); }
+#pages { gap: 2px; }
+#pages a { padding: 4px 10px; color: var(--text); text-decoration: none; border-radius: 3px; }
+#pages a:hover { background: var(--hover); }
+#pages [aria-current] { color: var(--row-text); background: var(--row); font-weight: 600; }
+#back, button { padding: 4px 10px; color: var(--text); background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 3px; font-weight: 500; }
+#back { text-decoration: none; }
+#back:hover, button:hover:not(:disabled) { background: var(--hover); }
+button.main { color: #fff; background: var(--go); border-color: var(--go); font-weight: 600; }
+button.main:hover:not(:disabled) { background: var(--go2); }
+button.no { color: var(--danger); border-color: var(--danger); }
+:focus-visible { outline: 2px solid var(--sel); outline-offset: 1px; }
+#themes, #languages { display: flex; gap: 0; }
+#themes button, #languages button { padding: 2px 9px; color: var(--soft); font-size: 12.5px;
+  background: none; border-radius: 0; }
+#themes button:first-child, #languages button:first-child { border-radius: 3px 0 0 3px; }
+#themes button:last-child, #languages button:last-child { border-left: 0; border-radius: 0 3px 3px 0; }
+#themes [aria-pressed=true], #languages [aria-pressed=true] { color: var(--sel-text);
+  background: var(--sel-bg); font-weight: 600; }
+
+/* Two panels with a thin gap, like the rest of postflow */
+.columns { flex: 1; width: 100%; grid-template-columns: 19rem minmax(0, 1fr); gap: 3px;
+  max-width: none; margin: 0; padding: 3px; }
+aside, main { padding: 12px; background: var(--card); }
+main > #main, .plain main > * { width: 100%; max-width: 68rem; }
+.plain #build { width: auto; }
+aside > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; align-content: start; }
+#approved { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+aside h2 { margin-top: 4px; font-size: 12.5px; }
+.item { padding: 6px 10px; border: 0; border-left: 3px solid var(--line); border-radius: 0;
+  background: none; }
+.item:hover:not(:disabled) { background: var(--panel2); }
+.item[aria-current], .item[aria-current]:hover { color: var(--row-text); background: var(--row);
+  border-left-color: var(--sel); }
+.item[aria-current] .soft { color: inherit; }
+.item .soft, .soft, .note { font-size: 12.5px; }
+.card { padding: 14px; background: var(--bar); }
+.card, .box, .change, .said, pre, textarea, select, input[type=search], input:not([type]),
+.radios label { border-radius: 3px; }
+.box .box { background: var(--card); }
+.asked .quote, .change .sentence, .big, legend { font-size: 14px; }
+.tabs [aria-pressed=true] { color: var(--sel-text); background: var(--sel-bg); }
+#problems { max-width: none; margin: 3px 3px 0; padding: 0; }
+
+body.plain { max-width: none; margin: 0; padding: 0; }
+.plain main { flex: 1; margin: 3px; padding: 22px 24px; }
+
+@media (max-width: 50rem) {
+  .columns { grid-template-columns: minmax(0, 1fr); padding: 3px 0; }
+  header .user { margin-left: 0; }
+}

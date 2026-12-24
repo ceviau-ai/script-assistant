@@ -5,20 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Script Assistant</title>
 <link rel="stylesheet" href="$base/style.css">
+$head
 $scripts
 </head>
 <body data-labels="$labels" data-role="$role" data-base="$base">
 <p class="notice">$notice</p>
 <header>
+  $back
   <h1>Script Assistant</h1>
   <nav id="pages">
     $links
   </nav>
   $user
-  <nav id="languages">
-    <a href="$path?lang=fr" lang="fr" title="Français" data-lang="fr">FR</a>
-    <a href="$path?lang=en" lang="en" title="English" data-lang="en">EN</a>
-  </nav>
+  $choices
 </header>
 <div id="problems" role="status"></div>
 <div class="columns">

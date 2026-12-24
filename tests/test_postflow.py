@@ -203,7 +203,10 @@ class ThroughPostflowTest(PostflowCase):
             self.assertEqual(status, 200)
             found = re.findall(r'(?:href|src|action)="([^"]*)"', page)
             self.assertGreater(len(found), 3)
+            self.assertEqual(found.count("/"), 1)  # the way back to postflow
             for address in found:
+                if address == "/":
+                    continue
                 with self.subTest(page=path, address=address):
                     self.assertTrue(address.startswith("/script/"))
                     if "?" not in address:
@@ -217,10 +220,34 @@ class ThroughPostflowTest(PostflowCase):
     def test_the_pages_write_no_other_address(self):
         """call() adds the start: a fetch or a link that does not use it would leave the tool."""
         for path in WEB_DIR.glob("*.js"):
+            if path.name == "postflow.js":  # its addresses are those of postflow
+                continue
             text = path.read_text(encoding="utf-8")
             self.assertEqual(text.count("fetch("), 1 if path.name == "common.js" else 0)
             for line in re.findall(r"location\.href = .*|href: .*", text):
                 self.assertRegex(line, r"BASE|link\.href", path.name)
+
+    def test_the_look_of_postflow(self):
+        """Its colours, the two themes, the two languages and the way back, on every page."""
+        for who, language, back in (("robin", "en", "Back to postflow"),
+                                    ("jules", "fr", "Retour à postflow")):
+            page = self.web.ask(who, "GET", "/")[2]
+            self.assertIn(f'<a id="back" href="/">← {back}</a>', page)
+            self.assertIn(f'data-lang="{language}" lang="{language}"', page)
+            self.assertEqual(re.findall(r'data-lang="(\w+)"[^>]*aria-pressed="true"', page), [language])
+            self.assertEqual(re.findall(r'data-theme="(\w+)"', page), ["light", "dark"])
+        for path in ("/inbox", "/library", "/status"):
+            page = self.web.ask("noa", "GET", path)[2]
+            for part in ('id="back"', 'id="themes"', "/script/postflow.css", "/script/postflow.js"):
+                self.assertIn(part, page, path)
+        self.assertNotIn("<form", page)  # postflow only passes on JSON
+        for name in ("/postflow.css", "/postflow.js"):
+            self.assertEqual(self.web.ask("robin", "GET", name)[0], 200)
+
+    def test_the_index_button_answers_in_json(self):
+        status, _, text = self.web.ask("noa", "POST", "/index", {})
+        self.assertEqual(status, 500)
+        self.assertIn("resolve_docs_path", json.loads(text)["error"])
 
     def test_other_websites(self):
         self.assertEqual(self.web.ask("robin", "POST", "/api/requests", {"text": "x"},

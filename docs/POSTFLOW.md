@@ -126,7 +126,7 @@ again, sign it again. Only try a GET again: a POST may already have done its wor
 | What | How |
 |---|---|
 | Go back | A link to `/` |
-| EN / FR | `POST /web/lang` with `{"lang": "fr"}` in JSON, then the page is loaded again |
+| EN / FR | `POST /web/lang` with `{"lang": "fr"}` in JSON, then `localStorage.lang`, then the page is loaded again. So the new language must be in `X-Postflow-Lang` at the next request |
 | Light / dark | `localStorage.theme`, `light` or `dark`, as in the rest of postflow |
 
 If the session has ended, `POST /web/lang` and the addresses of `/script/api/` answer

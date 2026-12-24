@@ -37,6 +37,10 @@ async function call(path, values) {
     throw new Error(T.lost);
   }
   const answer = await response.json().catch(() => ({ error: T.bad_request }));
+  if (answer.error === "err_session" && typeof sessionEnded === "function") {
+    sessionEnded();
+    throw new Error(T.session);
+  }
   if (!response.ok) throw new Error(answer.error || T.bad_request);
   return answer;
 }
