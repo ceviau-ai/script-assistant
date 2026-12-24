@@ -81,6 +81,7 @@ def config_status(config, text):
 
 
 def render_status(config, lang, error=""):
+    base = config.base_address
     text = TEXT[lang]
     rows = "\n".join(
         f"<tr><td>{escape(text[item])}</td><td>{escape(text[state])}</td>"
@@ -90,13 +91,13 @@ def render_status(config, lang, error=""):
     labels = {key: escape(value) for key, value in text.items()}
     page = Template((WEB_DIR / "status.html").read_text(encoding="utf-8"))
     message = f'<p role="alert">{escape(error)}</p>' if error else ""
-    return page.substitute(labels, lang=lang, rows=rows, message=message)
+    return page.substitute(labels, lang=lang, rows=rows, message=message, base=base)
 
 
-def render_links(user):
+def render_links(user, base):
     """Only what this person can open. The server checks it again when they do."""
     text = PAGE[user.language]
-    return "\n    ".join(f'<a href="{path}">{escape(text[label])}</a>' for path, label, shown in (
+    return "\n    ".join(f'<a href="{base}{path}">{escape(text[label])}</a>' for path, label, shown in (
         ("/", "nav_requests", user.asks), ("/inbox", "nav_inbox", user.reviews),
         ("/library", "nav_library", user.edits_library),
         ("/status", "settings", user.edits_library)) if shown)
@@ -113,14 +114,14 @@ def render_user(user):
             f'{escape(text["role"])} <select id="role">{options}</select></label>')
 
 
-def render_page(user, path):
+def render_page(user, path, base):
     text = PAGE[user.language]
     scripts = (SIGNED_PAGES if user.signed else PAGES)[path]
     page = Template((WEB_DIR / "page.html").read_text(encoding="utf-8"))
     return page.substitute(
-        lang=user.language, notice=escape(text["notice"]), role=user.role, path=path,
-        user=render_user(user), links=render_links(user),
-        scripts="\n".join(f'<script src="/{name}" defer></script>' for name in scripts),
+        lang=user.language, notice=escape(text["notice"]), role=user.role,
+        path=base + path, base=base, user=render_user(user), links=render_links(user, base),
+        scripts="\n".join(f'<script src="{base}/{name}" defer></script>' for name in scripts),
         aside='<aside><div id="list"></div><div id="approved"></div></aside>'
               if user.signed and path == "/" else '<aside id="list"></aside>',
         labels=escape(json.dumps({
@@ -151,6 +152,7 @@ class Server(ThreadingHTTPServer):
 
 def create_server(config, assistant=Assistant):
     index_lock = Lock()
+    base = config.base_address  # below, a path never has it
     gate = Gate(read_secret(config.postflow_secret_path)) if config.postflow else None
 
     class Handler(BaseHTTPRequestHandler):
@@ -174,8 +176,14 @@ def create_server(config, assistant=Assistant):
             if not self.user.asks and not self.user.reviews:
                 self.refuse(PAGE[self.user.language]["not_for_you"], 403)
                 return
+            if url.path == base:  # without it, the next address would be a wrong one
+                self.redirect("/")
+                return
+            if not url.path.startswith(base + "/"):
+                self.send_error(404)
+                return
             try:
-                action(url)
+                action(url._replace(path=url.path[len(base):]))
             except Refusal as refusal:
                 self.send_json({"error": str(refusal)}, refusal.status)
             except (BrokenPipeError, ConnectionResetError):
@@ -224,7 +232,7 @@ def create_server(config, assistant=Assistant):
                     or url.path in ("/library", "/status") and not self.user.edits_library):
                 self.redirect(home)
             elif url.path in PAGES:
-                self.send_body(render_page(self.user, url.path))
+                self.send_body(render_page(self.user, url.path, base))
             elif url.path == "/status":
                 self.send_body(render_status(config, self.user.language))
             elif url.path in files:
@@ -335,7 +343,7 @@ def create_server(config, assistant=Assistant):
 
         def redirect(self, path):
             self.send_response(303)
-            self.send_header("Location", path)
+            self.send_header("Location", base + path)
             self.send_header("Content-Length", "0")
             self.end_headers()
 

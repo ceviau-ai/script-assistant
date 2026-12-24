@@ -638,7 +638,7 @@ class IdentityAndTextTest(unittest.TestCase):
     def test_the_page_behaviour(self):
         """No browser here: this only checks that the reviewed lines are still in the pages."""
         web = {path.name: path.read_text(encoding="utf-8") for path in server.WEB_DIR.glob("*.js")}
-        self.assertIn('location.href = role === "td" ? "/inbox" : "/";', web["common.js"])
+        self.assertIn('location.href = BASE + (role === "td" ? "/inbox" : "/");', web["common.js"])
         self.assertNotIn("location.reload", web["common.js"])
         for name in ("app.js", "review.js"):
             self.assertIn("alertBeside(control, error.message)", web[name])

@@ -19,7 +19,7 @@ from script_assistant import postflow
 from script_assistant.config import PROJECT_ROOT, ConfigError
 from script_assistant.identity import ASSISTANT, ROLE_COOKIE, TD, signed_user
 from script_assistant.postflow import WINDOW, BadSignature, Gate, make_secret, read_secret, sign
-from script_assistant.server import create_server
+from script_assistant.server import WEB_DIR, create_server
 from tests import test_td
 from tests.fake_postflow import PEOPLE, SECRET, FakePostflow, headers_for
 from tests.test_td import serve
@@ -37,7 +37,7 @@ class PostflowCase(test_td.TdCase):
             secret.write_text(SECRET.hex() + "\n", encoding="ascii")
             secret.chmod(0o600)
         self.config = replace(self.config, login="postflow", postflow_secret_path=secret,
-                              **self.SETTINGS)
+                              base_address="/script", **self.SETTINGS)
         return super().make(ask, preview)
 
     def setUp(self):
@@ -46,7 +46,7 @@ class PostflowCase(test_td.TdCase):
         self.errors = quiet.__enter__()
         self.addCleanup(quiet.__exit__, None, None, None)
         serve(self)
-        self.web = FakePostflow(self.server.server_port)
+        self.web = FakePostflow(self.server.server_port, "/script")
         self.addCleanup(self.web.close)
 
     def direct(self, method, path, body=b"", headers=None):
@@ -58,7 +58,7 @@ class PostflowCase(test_td.TdCase):
 
 
 class SignatureTest(PostflowCase):
-    PATH = "/api/problems"
+    PATH = "/script/api/problems"
 
     def refused(self, headers, why, method="GET", path=PATH, body=b""):
         status, _, text = self.direct(method, path, body, headers)
@@ -92,10 +92,11 @@ class SignatureTest(PostflowCase):
                             ("Time", str(int(time.time()) - 1))):
             with self.subTest(name):
                 self.refused({**good, f"X-Postflow-{name}": value}, "wrong signature")
-        self.refused(headers_for("robin", "GET", self.PATH), "wrong signature", path="/api/inbox")
+        self.refused(headers_for("robin", "GET", self.PATH), "wrong signature",
+                     path="/script/api/inbox")
         self.refused(headers_for("robin", "GET", self.PATH), "wrong signature",
                      path=self.PATH + "?a=1")
-        path, body = "/api/requests", b'{"text": "one"}'
+        path, body = "/script/api/requests", b'{"text": "one"}'
         self.refused(headers_for("robin", "POST", path, body), "wrong signature", "POST", path,
                      b'{"text": "two"}')
         self.refused(headers_for("robin", "GET", path), "wrong signature", "POST", path)
@@ -175,7 +176,7 @@ class ThroughPostflowTest(PostflowCase):
 
     def test_the_browser_cannot_choose(self):
         """Its headers, cookies and addresses change nothing."""
-        forged = headers_for("noa", "GET", "/api/inbox")
+        forged = headers_for("noa", "GET", "/script/api/inbox")
         self.assertEqual(self.web.ask("robin", "GET", "/api/inbox", **forged)[0], 403)
         status, headers, page = self.web.ask("robin", "GET", "/?lang=fr", **{
             "X-Postflow-Role": "td", "X-Postflow-Lang": "fr", "X-Postflow-Admin": "1"})
@@ -186,7 +187,7 @@ class ThroughPostflowTest(PostflowCase):
         self.assertEqual((sent["X-Postflow-Role"], sent["X-Postflow-User"]), ("assistant", "11"))
         self.assertNotIn("Cookie", sent)
         cookie = f"{ROLE_COOKIE}=td; script_assistant_language=fr"
-        path = "/"
+        path = "/script/"
         page = self.direct("GET", path, headers={
             **headers_for("robin", "GET", path), "Cookie": cookie})
         self.assertIn('<html lang="en">', page[2])
@@ -194,6 +195,32 @@ class ThroughPostflowTest(PostflowCase):
 
     def test_the_role_switch_does_not_exist(self):
         self.assertEqual(self.web.ask("robin", "POST", "/api/role", {"role": "td"})[0], 404)
+
+    def test_every_address_starts_the_same(self):
+        for who, path in (("robin", "/"), ("noa", "/inbox"), ("noa", "/library"),
+                          ("noa", "/status")):
+            status, _, page = self.web.ask(who, "GET", path)
+            self.assertEqual(status, 200)
+            found = re.findall(r'(?:href|src|action)="([^"]*)"', page)
+            self.assertGreater(len(found), 3)
+            for address in found:
+                with self.subTest(page=path, address=address):
+                    self.assertTrue(address.startswith("/script/"))
+                    if "?" not in address:
+                        self.assertIn(self.web.ask(who, "GET", address[len("/script"):])[0],
+                                      (200, 303))
+        for path in ("/script", "/scripts/", "/", "/api/problems", "/other"):
+            status, headers, _ = self.direct("GET", path, headers=headers_for("robin", "GET", path))
+            self.assertEqual((status, headers["Location"]),
+                             (303, "/script/") if path == "/script" else (404, None), path)
+
+    def test_the_pages_write_no_other_address(self):
+        """call() adds the start: a fetch or a link that does not use it would leave the tool."""
+        for path in WEB_DIR.glob("*.js"):
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(text.count("fetch("), 1 if path.name == "common.js" else 0)
+            for line in re.findall(r"location\.href = .*|href: .*", text):
+                self.assertRegex(line, r"BASE|link\.href", path.name)
 
     def test_other_websites(self):
         self.assertEqual(self.web.ask("robin", "POST", "/api/requests", {"text": "x"},

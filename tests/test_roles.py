@@ -74,7 +74,7 @@ class EveryRoleTest(RolesCase):
                         self.assertEqual(status, 200)
                     else:
                         self.assertEqual((status, headers["Location"]),
-                                         (303, "/inbox" if login == "noa" else "/"))
+                                         (303, "/script/inbox" if login == "noa" else "/script/"))
         for login in NOTHING:
             self.assertEqual(self.web.ask(login, "GET", "/style.css")[0], 403)
 
@@ -85,7 +85,7 @@ class EveryRoleTest(RolesCase):
                               ("alex", ["/", "/inbox", "/library", "/status"])):
             _, _, page = self.web.ask(login, "GET", "/" if login != "noa" else "/inbox")
             links = page[page.index('<nav id="pages">'):page.index("</nav>")]
-            self.assertEqual(re.findall(r'href="([^"]+)"', links), wanted)
+            self.assertEqual(re.findall(r'href="/script([^"]+)"', links), wanted)
             self.assertNotIn('id="role"', page)
 
     def test_reading(self):

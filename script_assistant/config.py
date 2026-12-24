@@ -1,6 +1,7 @@
 """Load and validate the local config file."""
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -31,6 +32,7 @@ class Config:
     login: str = ALONE
     postflow_secret_path: Optional[Path] = None
     allow_own_approval: bool = False  # with postflow only: approve one's own request
+    base_address: str = ""  # the start of every address, such as "/script"
 
     @property
     def postflow(self):
@@ -39,8 +41,8 @@ class Config:
 
 KEYS = tuple(Config.__dataclass_fields__)
 DEFAULTS = {"login": ALONE, "postflow_secret_path": "data/postflow_secret",
-            "allow_own_approval": False}
-MAY_BE_EMPTY = ("resolve_docs_path", "resolve_app_path", "ollama_model", "ollama_search_model")
+            "allow_own_approval": False, "base_address": None}  # None: /script with postflow
+MAY_BE_EMPTY = ("base_address", "resolve_docs_path", "resolve_app_path", "ollama_model", "ollama_search_model")
 
 
 def load_config(path=CONFIG_PATH):
@@ -66,6 +68,8 @@ def load_config(path=CONFIG_PATH):
         raise ConfigError(f"Unknown settings: {', '.join(unknown)}")
 
     raw = {**DEFAULTS, **raw}
+    if raw["base_address"] is None:
+        raw["base_address"] = "/script" if raw["login"] == POSTFLOW else ""
     port = raw["port"]
     if type(port) is not int or not 1 <= port <= 65535:
         raise ConfigError("port must be a whole number from 1 to 65535.")
@@ -85,6 +89,8 @@ def load_config(path=CONFIG_PATH):
         raise ConfigError(f"language must be one of: {', '.join(LANGUAGES)}")
     if raw["login"] not in (ALONE, POSTFLOW):
         raise ConfigError(f"login must be one of: {ALONE}, {POSTFLOW}")
+    if not re.fullmatch(r"(/[a-z0-9_-]+)*", raw["base_address"]):
+        raise ConfigError('base_address must be empty, or look like "/script", with no / at the end.')
     if not raw["ollama_url"].startswith(("http://", "https://")):
         raise ConfigError("ollama_url must start with http:// or https://")
 
@@ -108,4 +114,5 @@ def load_config(path=CONFIG_PATH):
         login=raw["login"],
         postflow_secret_path=resolve(raw["postflow_secret_path"]),
         allow_own_approval=raw["allow_own_approval"],
+        base_address=raw["base_address"],
     )

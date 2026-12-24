@@ -1,6 +1,7 @@
 "use strict";
 // What every page uses. It shows what the server says, and only ever inserts it as text.
 
+const BASE = document.body.dataset.base; // the start of every address, or nothing
 const T = JSON.parse(document.body.dataset.labels);
 const COLON = document.documentElement.lang === "fr" ? " :" : ":";
 const $ = (id) => document.getElementById(id);
@@ -23,10 +24,11 @@ function el(kind, options, ...children) {
 const button = (label, action, kind = "button") =>
   el(kind, { type: "button", onclick: action }, label);
 
+/** path starts with /api/: the start of the address is added here, and nowhere else. */
 async function call(path, values) {
   let response;
   try {
-    response = await fetch(path, values === undefined ? {} : {
+    response = await fetch(BASE + path, values === undefined ? {} : {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(values),
@@ -155,7 +157,7 @@ function decided(decision) {
     el("h2", null, decision.title), el("p", null, decision.message),
     decision.comment ? el("p.quote", null, `${T.td_comment}${COLON} ${decision.comment}`) : null,
     decision.edited ? el("p", null, decision.edited) : null,
-    decision.link ? el("p", null, el("a", { href: decision.link }, T.see_library))
+    decision.link ? el("p", null, el("a", { href: BASE + decision.link }, T.see_library))
       : null);
 }
 
@@ -176,7 +178,7 @@ $("role")?.addEventListener("change", async (event) => {
     const role = event.target.value;
     await call("/api/role", { role });
     // What is open belongs to the other role: its number means nothing here.
-    location.href = role === "td" ? "/inbox" : "/";
+    location.href = BASE + (role === "td" ? "/inbox" : "/");
   } catch (error) {
     alertUser(error.message);
   }

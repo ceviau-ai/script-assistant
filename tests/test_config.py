@@ -40,10 +40,27 @@ class ConfigTest(unittest.TestCase):
         with self.assertRaisesRegex(ConfigError, "Missing settings"):
             load_config(self.path)
 
+    def test_a_file_made_before_postflow_still_works(self):
+        """Nothing changes for someone who works alone."""
+        for name in ("login", "postflow_secret_path", "allow_own_approval", "base_address"):
+            EXAMPLE_NOW = {key: value for key, value in EXAMPLE.items() if key != name}
+            self.path.write_text(json.dumps(EXAMPLE_NOW), encoding="utf-8")
+            config = load_config(self.path)
+            self.assertEqual((config.login, config.base_address, config.allow_own_approval),
+                             ("alone", "", False))
+
+    def test_with_postflow(self):
+        self.assertEqual(self.load(login="postflow").base_address, "/script")
+        self.assertEqual(self.load(login="postflow", base_address="/a/b").base_address, "/a/b")
+        self.assertEqual(self.load(base_address="/tool").base_address, "/tool")
+
     def test_bad_values(self):
         for changes in (
             {"port": "8765"}, {"port": True}, {"port": 0}, {"language": "de"},
             {"data_dir": ""}, {"notes_dir": 3}, {"ollama_url": "localhost"}, {"typo": "x"},
+            {"login": "none"}, {"allow_own_approval": "true"}, {"allow_own_approval": 1},
+            {"base_address": "/script/"}, {"base_address": "script"}, {"base_address": "/a b"},
+            {"base_address": "//evil.example"}, {"postflow_secret_path": ""},
         ):
             with self.subTest(changes), self.assertRaises(ConfigError):
                 self.load(**changes)
