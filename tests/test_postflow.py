@@ -244,6 +244,13 @@ class ThroughPostflowTest(PostflowCase):
         for name in ("/postflow.css", "/postflow.js"):
             self.assertEqual(self.web.ask("robin", "GET", name)[0], 200)
 
+    def test_a_name_with_accents(self):
+        name = "é à ü / & <b>"
+        with mock.patch.dict(PEOPLE, {"robin": (11, name, "assistant", "fr")}):
+            status, _, page = self.web.ask("robin", "GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn("é à ü / &amp; &lt;b&gt;", page)
+
     def test_the_index_button_answers_in_json(self):
         status, _, text = self.web.ask("noa", "POST", "/index", {})
         self.assertEqual(status, 500)

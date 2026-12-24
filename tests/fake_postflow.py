@@ -24,7 +24,7 @@ PEOPLE = {  # login: (id, name, role, language)
     "simone": (16, "Simone Laurel", "td", "en"),
     "alex": (17, "Alex Aspen", "boss", "en"),
     "charlie": (18, "Charlie Linden", "reception", "en"),
-    "dominique": (19, "Dominique Élm", "freelance", "fr"),
+    "dominique": (19, "Dominique Elm", "freelance", "fr"),
 }
 KEPT = ("Content-Type", "Content-Length", "Content-Security-Policy", "X-Content-Type-Options",
         "Referrer-Policy", "Cache-Control", "Location")
