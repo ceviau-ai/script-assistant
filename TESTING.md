@@ -13,6 +13,7 @@ Step 9 does too: a real run adds a bin and subclips.**
 - [Fixes after steps 6 and 7](#fixes-after-steps-6-and-7)
 - [Step 8: test runs](#step-8-test-runs)
 - [Step 9: real runs](#step-9-real-runs)
+- [With postflow](#with-postflow)
 
 # Step 6: assistant page
 
@@ -303,3 +304,38 @@ Live Save off. The open timeline needs an In and an Out, and between them:
 - [ ] Use a subclip in a timeline, then Undo. It refuses, and names the subclip.
 - [ ] Undo a run. Only its bin and its subclips are gone.
 - [ ] Do one run in French. The French is natural.
+
+# With postflow
+
+**Only tried with a fake postflow, a fake model and a fake Resolve.** The pages were looked at in a
+browser that way: light, dark, French, English and a narrow window (Claude).
+
+## Before
+
+- [ ] Make a backup: `python3 -m script_assistant backup "/path/of/an/existing/folder"`.
+- [ ] Start the tool alone, as before. `data/` has a new `requests-v3-backup.sqlite3` if it was not there
+      yet, and your requests and your library are still there.
+
+## On the server, with the real postflow
+
+- [ ] Set it up as in the README. Opening `http://127.0.0.1:8765/script/` directly is refused.
+- [ ] As an assistant, open "Script Assistant" from the menu. Your name is right, and "Back to postflow"
+      works.
+- [ ] Change the language and light / dark. Postflow has the same after going back.
+- [ ] As a coordinator, open `/script/`. It is refused.
+- [ ] As an assistant, type `/script/inbox` in the address. It is refused.
+- [ ] As a boss, send a request, then try to approve it. It is refused, and the page says why.
+- [ ] Log out in another tab, then click something. The login page opens.
+
+## Resolve, with `"station": "local"`, in `PREVIEW_TEST` only
+
+- [ ] On the server itself, make a preview.
+- [ ] **From another computer, the page says that Resolve is not available, and nothing can start.** This
+      is the most important line: it proves that postflow sends the right `X-Postflow-Local`.
+- [ ] From the other computer, send a script without a preview. The TD sees the flag.
+- [ ] On the server, run an approved script as an assistant, then Undo.
+
+## Memory
+
+- [ ] After a script is written, `ollama ps` is empty.
+- [ ] With heavy programs open, ask for a script. If there is no room, the message is clear.

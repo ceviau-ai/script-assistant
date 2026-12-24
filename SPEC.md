@@ -132,7 +132,7 @@ These checks reduce risk but are not a full sandbox. TD approval stays required 
 | Assistant | Request, preview, test on a duplicate timeline, send to TD, run approved scripts |
 | TD | All of the above, plus approve, reject, edit, manage notes and library |
 
-For now, use a simple role switch in development. Keep identity in one module so the main web UI's login can replace it.
+This table is for the tool alone, with a simple role switch. With postflow, see "Part 1". Identity stays in one module.
 
 ## Interface
 - French and English. In French, technical terms stay in English (timeline, bin, clip, marker, render).
@@ -158,17 +158,62 @@ For now, use a simple role switch in development. Keep identity in one module so
 ## Later
 Not part of the 9 steps. Do not build it before it is asked for.
 - **Fill in the values of an approved script.** A library script keeps its values (track number, color, names) as simple named lines at the top. Later, assistants fill in these values in a small form, so one approved script works for any track or color. Each new set of values still needs its own check and preview.
-- **Central server, with a helper on each station.** The server holds the logins, requests, inbox, library and model. A small helper on each station talks to Resolve.
-  - The TD registers each station once.
-  - The helper only accepts jobs from the registered server, for a signed-in user:
-    - Preview: any script that passed the checker. It never changes Resolve.
-    - Test run: any script that passed the checker, only on a duplicated timeline, just after a new preview.
-    - Real run: only the current approved version from the library, just after a new preview.
-  - The helper runs the checker again itself before each job, and refuses anything else.
-  - Never use Resolve's "Network" scripting setting.
+- **A helper on each computer**: see "Part 2" below.
 - **A menu item in Resolve** that opens the page. It does not list or run the scripts themselves.
 - **Test runs in a shared project.** A test run makes its copy the current timeline for a moment, and adds it to the project. Before use in a shared project, decide how to prevent a test run while someone else is working in that project.
-- **A dark interface** in the style of editing software. All colors and sizes are in one file, shared with the main web UI.
+
+## Part 1: behind postflow (built, only tested with a fake postflow)
+Postflow is the main web UI. The tool still works alone, with nothing changed. The contract is in `docs/POSTFLOW.md`.
+1. Postflow signs each request with a shared secret. The tool refuses a wrong signature, an old request, and the same request sent twice.
+2. The tool checks the role itself on every page and action.
+   | Role | Can do |
+   |---|---|
+   | assistant, lead | Requests, and the approved scripts: search, preview, run, undo |
+   | td | Inbox, library, configuration |
+   | boss | Everything |
+   | coordinator, reception, freelance | Nothing |
+   - Nobody approves their own request. One setting can allow it, off by default.
+   - Before approval, a script can only be previewed, by the person who opens the page. Test runs and real runs: approved scripts only.
+3. One setting for the start of every address.
+4. `station` says where Resolve is: `none`, `local`, or `helper` for part 2. With `local`, only a person whose browser is on the same computer can use Resolve.
+5. The look of postflow: its colors, light and dark, French and English, and a button to go back.
+6. Care for the server: the model leaves the memory after each script and only starts if there is room, and a checked backup.
+
+## Part 2: a helper on each computer (not built, do not build it before it is asked for)
+Today only the Resolve of the server can be used. With part 2, each person uses the Resolve of their own computer.
+
+**Goal: only approved code can change a project, even if someone takes control of the server.**
+
+### The helper
+- A small program on each computer. It is `station.py` and what is behind it.
+- It asks the server for work. It opens no port, so nobody can send it anything.
+- It never uses Resolve's "Network" scripting setting.
+- Pairing: the TD makes a code that works once, for one computer. The helper gets its own key, that the server can withdraw.
+- HTTPS comes first. Without it, no helper.
+- Its addresses are under `/script/helper/`. Postflow passes them on without a session, but with their `Authorization` header, and up to 5 MB. All others stay as in `docs/POSTFLOW.md`.
+
+### What it accepts
+| Job | Which code | Asked by |
+|---|---|---|
+| Preview | Any script that passed the checker. It changes nothing | The person at that computer only |
+| Test run | Approved scripts only | The person at that computer only |
+| Real run | Approved scripts only, and only those that add | The person at that computer only |
+
+- **Approval signs the exact code**, with a key that stays on the computer of the TD or boss, never on the server (`ssh-keygen -Y sign` and `ssh-keygen -Y verify`). The helper knows the public keys, and refuses to run any other code.
+- The list of public keys is put on each computer by hand. The server cannot change it.
+- A job is for one person and one computer, works once, and ends after 2 minutes.
+- The helper runs the checker again itself before every job.
+- Before a run, it makes a new preview itself, and compares it with the one that was confirmed.
+- Before a real run, it asks for a yes in its own window, not only on the web page.
+- Just before a run, it asks the server if the script was withdrawn. No answer: no run.
+- One job at a time on each computer.
+
+### What stays possible, and must be said
+- If someone takes control of the server, they could show false text on the pages, or ask for a preview of code that is not approved. The checker of the helper, and the "read only" list of the preview, must then be enough: test this first.
+- The key of a TD must be protected by a password or by Touch ID.
+
+### Order
+1. HTTPS on postflow. 2. The signature of the approval. 3. The helper with previews only. 4. Test runs. 5. Real runs. Stop after each one for a test in `PREVIEW_TEST`.
 
 ## Done when
 - A made-up function name is always caught by the checker.

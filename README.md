@@ -7,7 +7,8 @@ approval. Everything runs locally. See [SPEC.md](SPEC.md) for the full design.
 **Status: step 9 of 9.** Test runs and real runs were tested live in one small project,
 PREVIEW_TEST, with Resolve 21.2.1. 29 functions are proven for [test runs](#which-functions-are-allowed),
 and 3 for [real runs](#real-runs). Any other is refused. The page of the real runs was only tried with
-a fake Resolve. To put this tool in the main web UI, start with the [Handoff](#handoff).
+a fake Resolve. The tool works alone, or [behind postflow](#with-postflow), the main web UI: that mode was
+only tested with a fake postflow.
 
 What to try is in [TESTING.md](TESTING.md). On a local web page, an assistant describes a task. The tool writes a
 script with a local model, checks it, and previews what it would change in the open project.
@@ -31,7 +32,7 @@ Edit `config.json`. Git ignores it, so paths and machine-specific values stay lo
 
 | Setting | Meaning |
 |---|---|
-| `host`, `port` | Address of the web page. Keep `127.0.0.1`: there is no login yet, so the server refuses to start on an address that other computers could reach. |
+| `host`, `port` | Address of the web page. Keep `127.0.0.1`, also with postflow: the server refuses to start on an address that other computers could reach. |
 | `language` | Default language, `fr` or `en` |
 | `data_dir` | Database and API index, ignored by Git |
 | `notes_dir` | Technical notes |
@@ -40,6 +41,13 @@ Edit `config.json`. Git ignores it, so paths and machine-specific values stay lo
 | `ollama_url` | Address of Ollama |
 | `ollama_model` | Model name, as `ollama list` shows it. Change it here to compare models. |
 | `ollama_search_model` | Model for the search by meaning, `bge-m3`. If empty, the search uses words only. |
+| `login` | `alone` (default): no login, with the [role switch](#roles). `postflow`: see [With postflow](#with-postflow) |
+| `station` | Where Resolve is. `local` (default): on this computer. `none`: nowhere. `helper`: reserved for later, refused today |
+| `allow_own_approval` | `false` (default) or `true`. With postflow only: `true` lets a TD or a boss approve their own request |
+| `base_address` | Start of every address. Leave it out: it is then empty alone, and `/script` with postflow |
+| `postflow_secret_path` | File of the secret shared with postflow. If left out: `data/postflow_secret` |
+
+The last five can be left out. A `config.json` made before them works as before.
 
 Relative paths start at the folder that contains `config.json`.
 
@@ -97,6 +105,48 @@ login, so anyone at this computer can choose TD.** The user name, role and langu
 
 The server checks the role on every TD action, and refuses an assistant who calls one directly.
 Hiding the buttons is only for comfort.
+
+This is how the tool works alone. With postflow, there is no switch: the roles are in the next part.
+
+## With postflow
+
+Postflow is the main web UI. It has the login, and sends each request to this tool with the person's
+name, role and language, signed with a shared secret. What it must send is in
+[docs/POSTFLOW.md](docs/POSTFLOW.md).
+
+To set it up, on the server:
+
+1. In `config.json`: `"login": "postflow"`, and the right `station`.
+2. Make the secret, once, with the macOS account that runs postflow:
+
+   ```bash
+   python3 -m script_assistant secret
+   ```
+
+3. Start this tool as usual. Its address then only answers postflow: open the page from postflow's menu.
+
+| Role in postflow | Can do |
+|---|---|
+| assistant, lead | Requests. The list "Approved scripts": search, preview, run, undo. No code of the library, no editing |
+| td | Inbox, library, configuration |
+| boss | Everything |
+| coordinator, reception, freelance | Nothing |
+
+Stricter than alone:
+
+- **Nobody approves their own request**, TD and boss included, unless `allow_own_approval` is `true`.
+- **Only approved scripts can run**, on a copy or for real. A script that is not approved can only be
+  previewed, by the person who opens the page.
+- A run for real is still only for a script that [adds and changes nothing else](#real-runs).
+- The model leaves the memory after each script, and does not start if too little is free: 1.5 times
+  the size of its file. The page then says to try again later.
+
+| `station` | What works |
+|---|---|
+| `local` | Everything, but Resolve is only for a person whose browser is on the server itself. From another computer, a script is written without a preview, and can be sent that way: the TD sees a flag, and cannot approve it before a complete preview |
+| `none` | Requests, comments, rejecting and the library. No preview, no run and no approval: the pages say why |
+
+Requests made alone, before postflow, are kept. Only a TD or a boss sees them.
 
 ## TD inbox
 
@@ -160,6 +210,20 @@ a copy beside it, named after the old version: `requests-v1-backup.sqlite3`,
 use that copy. The test runs and the real runs are also the log: who ran what, when, on which project, and the result.
 Git ignores
 the database and its copies, wherever `data_dir` is.
+
+### Backup
+
+```bash
+python3 -m script_assistant backup "/path/of/an/existing/folder"
+```
+
+This also works while the tool runs. It makes a new folder with a copy of `data_dir`, counts what is in
+the copy, and never replaces an older one. Its name ends with `_NOT_FINISHED` until everything is
+checked. If something is wrong, it says "BACKUP FAILED" and ends with an error code. The folder must be
+outside this tool, on another disk if possible. The secret of postflow is not copied.
+
+To restore: stop the tool, move the whole `data_dir` folder away, and put the copy in its place. With
+postflow, make a new secret, then start postflow again.
 
 ## API index
 
@@ -598,7 +662,8 @@ The comparison checks names, timecodes and lengths. It cannot compare pictures: 
 
 ## Handoff
 
-For the person who puts this tool in the main web UI.
+For the person who works on the main web UI, postflow. The contract is
+[docs/POSTFLOW.md](docs/POSTFLOW.md): it says everything that postflow must send and receive.
 
 ### What works
 
@@ -607,16 +672,18 @@ For the person who puts this tool in the main web UI.
 - Test runs on a copy of the timeline: 29 functions, tested live in one small project.
 - Real runs of approved scripts that only add subclips in a new bin, with Undo: tested live from the
   command line in one small project.
+- The mode "postflow": signed requests, roles, `station`, its look, and the care for the server. **Only
+  tested with a fake postflow, a fake model and a fake Resolve** (`tests/fake_postflow.py`).
 
 ### What is left
 
+- Build the side of postflow, then try the two together: see [TESTING.md](TESTING.md#with-postflow).
 - Try the real runs on the page with the real Resolve, then the other open lines of
   [TESTING.md](TESTING.md).
 - Put the subclip script [in the library](#put-it-in-the-library). The library is in the local
   database, not in Git.
-- Replace the development roles with the login of the main web UI.
-- A central server with a helper on each station, and forms for the values of a script: see "Later" in
-  [SPEC.md](SPEC.md).
+- A helper on each computer, so that everyone can use their own Resolve: part 2 in [SPEC.md](SPEC.md).
+- Forms for the values of a script: see "Later" in [SPEC.md](SPEC.md).
 
 ### Start it
 
@@ -636,6 +703,8 @@ library and the runs still work, but no script is written.
 
 ### Pages
 
+This table is for the tool alone. With postflow, see the [roles](#with-postflow).
+
 | Page | For | Contents |
 |---|---|---|
 | `/` | Everyone | Requests: write, preview, test on a copy, send to the TD |
@@ -644,25 +713,18 @@ library and the runs still work, but no script is written.
 | `/status` | Everyone | Configuration and API index |
 
 The pages call `/api/...`, which answers in JSON. It is only made for these pages, and is not a stable
-API. All colors and sizes are in `script_assistant/web/style.css`.
+API. All colors and sizes are in `script_assistant/web/style.css`, and those of postflow in
+`postflow.css`, beside it.
 
-### What it needs from the main web UI
+### Who the user is
 
-For each HTTP request, `current_user()` in `script_assistant/identity.py` must return:
-
-| Field | Value |
-|---|---|
-| `id` | A fixed identifier of the person. Requests and runs are saved under it, so it must never change |
-| `name` | The user name shown on the pages and in the log |
-| `role` | `assistant` or `td` |
-| `language` | `fr` or `en` |
-
-This is the only module that knows who the user is. Today it gives two fixed users, chosen with a
-cookie: **anyone can become TD**. `remember_role()` and the role switch must go. The role must come from
-the login, never from something that the browser can change. Each action is checked on the server.
+`script_assistant/identity.py` is the only module that knows it. Alone, it gives two fixed users, chosen
+with a cookie: **anyone can become TD**. With postflow, `script_assistant/postflow.py` checks the
+signature first, and nothing that the browser sends can change the name or the role. Each action is
+checked on the server.
 
 The server only accepts a local address, and refuses a call that comes from another site. Do not remove
-these two protections before there is a real login.
+these two protections.
 
 ### Known limits
 
