@@ -42,7 +42,7 @@ Edit `config.json`. Git ignores it, so paths and machine-specific values stay lo
 | `ollama_model` | Model name, as `ollama list` shows it. Change it here to compare models. |
 | `ollama_search_model` | Model for the search by meaning, `bge-m3`. If empty, the search uses words only. |
 | `login` | `alone` (default): no login, with the [role switch](#roles). `postflow`: see [With postflow](#with-postflow) |
-| `station` | Where Resolve is. `local` (default): on this computer. `none`: nowhere. `helper`: reserved for later, refused today |
+| `station` | Where Resolve is. `local` (default): on this computer. `none`: nowhere. `demo`: nowhere, for the demo of postflow only. `helper`: reserved for later, refused today |
 | `allow_own_approval` | `false` (default) or `true`. With postflow only: `true` lets a TD or a boss approve their own request |
 | `base_address` | Start of every address. Leave it out: it is then empty alone, and `/script` with postflow |
 | `postflow_secret_path` | File of the secret shared with postflow. If left out: `data/postflow_secret` |
@@ -145,6 +145,7 @@ Stricter than alone:
 |---|---|
 | `local` | Everything, but Resolve is only for a person whose browser is on the server itself. From another computer, a script is written without a preview, and can be sent that way: the TD sees a flag, and cannot approve it before a complete preview |
 | `none` | Requests, comments, rejecting and the library. No preview, no run and no approval: the pages say why |
+| `demo` | Only for the demo of postflow, which makes its own copy of this tool: made-up requests to read, approve and reject. No model and no Resolve |
 
 Requests made alone, before postflow, are kept. Only a TD or a boss sees them.
 
@@ -713,8 +714,9 @@ This table is for the tool alone. With postflow, see the [roles](#with-postflow)
 | `/status` | Everyone | Configuration and API index |
 
 The pages call `/api/...`, which answers in JSON. It is only made for these pages, and is not a stable
-API. All colors and sizes are in `script_assistant/web/style.css`, and those of postflow in
-`postflow.css`, beside it.
+API. All colors and sizes are in `script_assistant/web/style.css`. With postflow, the pages are shown inside
+its own page: `postflow.html` is what it receives, and `postflow.css` replaces `style.css`. The scripts are
+the same: `el()` and `$()` in `common.js` add `sa_` to every class and id there.
 
 ### Who the user is
 

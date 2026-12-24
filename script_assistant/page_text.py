@@ -87,6 +87,7 @@ PAGE = {
             "render": "Un script ne peut jamais préparer ou lancer un render. Faites-le à la main "
                       "dans Resolve, dans la page Deliver.",
             "interrupted": "L'outil a été arrêté pendant le travail.",
+            "station_demo": "Démo : les scripts ne sont pas lancés ici",
             "station_none": "Pas disponible : il n'y a pas de Resolve sur l'ordinateur de cet outil. "
                             "Une preview, une approbation et un lancement en ont besoin.",
             "station_remote": "Pas disponible sur cet ordinateur : Resolve est sur l'ordinateur du "
@@ -147,11 +148,6 @@ PAGE = {
         "not_found": "Demande introuvable.",
         "bad_request": "Demande refusée par le serveur.",
         "not_signed": "Cette adresse s'ouvre seulement à partir de postflow.",
-        "back_to_postflow": "Retour à postflow",
-        "theme": "Page claire ou sombre",
-        "light": "Clair",
-        "dark": "Sombre",
-        "language": "Langue",
         "session": "Votre session est terminée. Connectez-vous de nouveau.",
         "not_for_you": "Votre rôle ne donne pas accès à cette page.",
         "approved_title": "Scripts approuvés",
@@ -235,6 +231,7 @@ PAGE = {
                       "hand in Resolve.",
             "render": "A script can never prepare or start a render. Do it by hand in Resolve, on "
                       "the Deliver page.",
+            "station_demo": "Demo: scripts are not run here",
             "station_none": "Not available: there is no Resolve on the computer of this tool. A "
                             "preview, an approval and a run need it.",
             "station_remote": "Not available on this computer: Resolve is on the computer of the "
@@ -294,11 +291,6 @@ PAGE = {
         "not_found": "Request not found.",
         "bad_request": "The server refused this request.",
         "not_signed": "This address can only be opened from postflow.",
-        "back_to_postflow": "Back to postflow",
-        "theme": "Light or dark page",
-        "light": "Light",
-        "dark": "Dark",
-        "language": "Language",
         "session": "Your session has ended. Log in again.",
         "not_for_you": "Your role does not give access to this page.",
         "approved_title": "Approved scripts",

@@ -21,7 +21,9 @@ for**, not the text. The two programs refuse the file if another account can rea
 in Git, a log, a message or a page.
 
 This tool never starts postflow, and postflow never starts this tool. If postflow has a demo, it must
-not use the real tool: its database holds real requests.
+not use the real tool: its database holds real requests. A demo uses a copy of this program, with
+`"station": "demo"`: made-up requests can be read, approved and rejected, but nothing is written by the
+model and nothing uses Resolve. The pages say so once, in one short line, instead of what is missing.
 
 ## 2. Addresses
 
@@ -34,7 +36,11 @@ path and query unchanged**.
 | Script approvals (`script_ok`) | `/script/inbox` | td, boss |
 | Script library (`script_lib`) | `/script/library` | td, boss |
 
-These are full pages, not frames. They have their own "Back to postflow" button, which opens `/`.
+A fourth page, `/script/status`, is the configuration (td, boss). It is not in the menu: the other pages
+have a link to it, and the menu of postflow then shows the library as open.
+
+**These addresses give a part of a page, not a whole one.** Postflow puts it in its own page, below its
+header and beside its menu: see [section 6](#6-the-page-of-postflow-around-it). There is no frame.
 
 | Role | What this tool allows |
 |---|---|
@@ -108,7 +114,10 @@ again, sign it again. Only try a GET again: a POST may already have done its wor
 
 ## 5. What comes back
 
-- Pass on the status and the body, unchanged.
+- A page is an answer to `GET`, not under `/script/api/`, in `text/html` with status 200. Postflow puts
+  it in its own page, and sends it with **its own** headers: see section 6. With another status, postflow
+  shows its own "not found" page.
+- Everything else, the `.js` and `.css` files included: pass on the status and the body, unchanged.
 - Pass on only these headers: `Content-Type`, `Content-Length`, `Content-Security-Policy`,
   `X-Content-Type-Options`, `Referrer-Policy`, `Cache-Control`, and `Location` if it starts with
   `/script/`. Do not add a second `Content-Security-Policy`.
@@ -116,21 +125,37 @@ again, sign it again. Only try a GET again: a POST may already have done its wor
 - An address under `/script/api/` answers in JSON. An error is `{"error": "a sentence"}`, already in the
   language of the person: these are not keys of postflow's own texts.
 - Status 401 means that the set up is wrong, not that the person is logged out. The Terminal of this
-  tool gives the reason. Do not send the person to the login page.
+  tool gives the reason. Do not send the person to the login page. On a page, show it like a tool
+  that is not running.
 - If nobody answers at `127.0.0.1:8765`, show that the tool is not running, in English and French,
   with status 502.
 - Wait up to 90 seconds for an answer. The pages ask for news every second while something is running.
 
-## 6. What the pages of this tool ask of postflow
+## 6. The page of postflow around it
+
+Each page of this tool is `<link rel="stylesheet">`, one `<div class="sa_tool">`, and one
+`<script type="module">`. It has no header, no menu, no title, no language or theme buttons, and no way
+back: postflow has them.
+
+What postflow does:
+
+1. Put it, unchanged, in the `<main>` of its page, after its bar with the title. That `<main>` must be a
+   column (`display: flex; flex-direction: column`) with a fixed height: this part takes the rest, and has
+   the only scroll bar.
+2. Show which of the three pages is open in its menu.
+3. Allow scripts, styles and requests from its own address in its `Content-Security-Policy`. There is no
+   script or style inside the HTML.
 
 | What | How |
 |---|---|
-| Go back | A link to `/` |
-| EN / FR | `POST /web/lang` with `{"lang": "fr"}` in JSON, then `localStorage.lang`, then the page is loaded again. So the new language must be in `X-Postflow-Lang` at the next request |
-| Light / dark | `localStorage.theme`, `light` or `dark`, as in the rest of postflow |
+| Colours and theme | The variables of `web/pages/style.css`: `--panel`, `--bar`, `--field`, `--edge`, `--line`, `--text`, `--strong`, `--dim`, `--sel`, `--sel-text`, `--sel-bg`, `--row`, `--row-text`, `--go`, `--go2`, `--ok`, `--bad`, `--demo`, `--demo-text`, and the look of its buttons and inputs |
+| When to start | If there is a global `STARTED`, a promise, the script waits for it: the page can then be seen |
+| EN / FR | Postflow saves the language of the account, then sends the event `langsaved` to `window`. This part then loads the page again, so the new language must be in `X-Postflow-Lang` at the next request |
+| Session ended | An address under `/script/api/` answers `{"error": "err_session"}`: this part opens `/login?next=...` |
 
-If the session has ended, `POST /web/lang` and the addresses of `/script/api/` answer
-`{"error": "err_session"}`, and the page goes to `/login?next=...`.
+**The two never mix.** Every class and id of this tool starts with `sa_`, every rule of its style sheet
+too, and its script is a module: none of its names reaches the scripts of postflow. In return, postflow
+never uses a name that starts with `sa_`.
 
 ## 7. Backup
 

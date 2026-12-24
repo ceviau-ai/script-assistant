@@ -61,7 +61,7 @@ const approved = {
       return el("li", null, item);
     });
     $("found").replaceChildren(...[
-      this.query && !list.by_meaning ? el("p.soft", null, T.search_words) : null,
+      this.query && !list.by_meaning && !T.demo ? el("p.soft", null, T.search_words) : null,
       items.length ? el("ul", null, items)
         : el("p.soft", null, this.query ? T.nothing_found : T.library_empty)].filter(Boolean));
   },

@@ -319,9 +319,9 @@ browser that way: light, dark, French, English and a narrow window (Claude).
 ## On the server, with the real postflow
 
 - [ ] Set it up as in the README. Opening `http://127.0.0.1:8765/script/` directly is refused.
-- [ ] As an assistant, open "Script Assistant" from the menu. Your name is right, and "Back to postflow"
-      works.
-- [ ] Change the language and light / dark. Postflow has the same after going back.
+- [ ] As an assistant, open "Script Assistant" from the menu. It is on the right, below
+      the header of postflow, and the menu shows that it is open.
+- [ ] Change the language and light / dark with the buttons of postflow. This part follows.
 - [ ] As a coordinator, open `/script/`. It is refused.
 - [ ] As an assistant, type `/script/inbox` in the address. It is refused.
 - [ ] As a boss, send a request, then try to approve it. It is refused, and the page says why.

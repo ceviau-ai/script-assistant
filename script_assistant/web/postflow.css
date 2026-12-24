@@ -1,86 +1,120 @@
-/* Only with postflow, after style.css: the colours, sizes and shapes of its other pages.
-   The colours are those of web/pages/style.css in postflow. */
-:root, :root[data-theme=dark] {
-  color-scheme: dark; font-size: 14px;
-  --gap: #111; --top: #1b1b1b; --bar: #1d1d1d; --panel2: #2e2e2e; --hover: #3a3a3a;
-  --strong: #f0f0f0; --sel: #5b8fc2; --sel-text: #9cc0e4; --sel-bg: #1d2b3a; --row: #2c3d4f;
-  --row-text: #fff; --go: #2680dd; --go2: #3b93ee; --page: #9c79a8;
-  --back: #1a1a1a; --card: #232323; --text: #d8d8d8; --soft: #9a9a9a; --line: #3b3b3b;
-  --accent: #9cc0e4; --on-accent: #fff; --accent-back: #1d2b3a;
-  --danger: #f08c78; --danger-back: #3a211d; --warn: #ffd98a; --warn-back: #4a3a12;
-  --ok: #7fb58a; --code: #1a1a1a;
-}
-:root[data-theme=light] {
-  color-scheme: light;
-  --gap: #d3d6da; --top: #fff; --bar: #f3f4f6; --panel2: #f4f5f7; --hover: #e6e9ed;
-  --strong: #15171a; --sel: #2d74bd; --sel-text: #1d5fa3; --sel-bg: #e3eefa; --row: #dbe8f6;
-  --row-text: #12304f; --go: #1f6fc4; --go2: #185ea9;
-  --back: #fff; --card: #fff; --text: #2b2e33; --soft: #646a73; --line: #c6cad0;
-  --accent: #1d5fa3; --on-accent: #fff; --accent-back: #e3eefa;
-  --danger: #b8371f; --danger-back: #fbeae6; --warn: #6b4a00; --warn-back: #fff1cc;
-  --ok: #2f7a45; --code: #f4f5f7;
-}
-html, body { background: var(--gap); }
-body { display: flex; flex-direction: column; min-height: 100vh; margin: 0;
-  font: 13.5px/1.45 -apple-system, "Segoe UI", sans-serif; }
-h1, h2, h3 { color: var(--strong); font-weight: 600; }
-h1 { font-size: 15px; }
-h2 { font-size: 15px; }
-h3 { font-size: 13px; }
-.box h2, .box h3 { color: inherit; }
-.notice { position: static; padding: 3px 12px; font-size: 12.5px; }
+/* Only with postflow: this tool's part of its page. The colours, the header, the menu, the buttons
+   and the theme are those of postflow (/web/style.css): never write a colour here.
+   Every name starts with sa_, so that nothing here changes the rest of postflow, and nothing there
+   changes this part. In the scripts, el() and $() add sa_ by themselves. */
+.sa_tool { --sa-danger: color-mix(in srgb, var(--bad) 14%, var(--panel));
+  flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; line-height: 1.45; }
+.sa_tool :is(h2, h3, p, ul, ol, dl, pre) { margin: 0; }
+.sa_tool :is(h2, h3) { color: var(--strong); font-weight: 600; font-size: 15px; }
+.sa_tool h3 { font-size: 13.5px; }
+.sa_tool a { color: var(--sel-text); }
+.sa_tool :is(ul, ol) { padding-left: 1.3em; }
+.sa_tool summary { cursor: pointer; color: var(--sel-text); }
+.sa_tool :is(code, pre) { font: 12px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+.sa_tool pre { margin-top: 8px; padding: 10px 12px; white-space: pre-wrap; background: var(--field);
+  border: 1px solid var(--line); border-radius: 3px; }
+.sa_tool textarea { width: 100%; padding: 6px 10px; font: inherit; color: inherit; resize: vertical;
+  background: var(--field); border: 1px solid var(--line); border-radius: 3px; }
+.sa_tool table { width: 100%; border-collapse: collapse; }
+.sa_tool :is(th, td) { padding: 7px 12px 7px 0; text-align: left; vertical-align: top;
+  border-bottom: 1px solid var(--line); }
+.sa_tool td:last-child { overflow-wrap: anywhere; }
 
-header { position: sticky; top: 0; z-index: 1; gap: 6px 14px; min-height: 38px; padding: 4px 12px;
-  background: var(--top); border: 0; }
-header h1 { padding-left: 9px; border-left: 3px solid var(--page); }
-#pages { gap: 2px; }
-#pages a { padding: 4px 10px; color: var(--text); text-decoration: none; border-radius: 3px; }
-#pages a:hover { background: var(--hover); }
-#pages [aria-current] { color: var(--row-text); background: var(--row); font-weight: 600; }
-#back, button { padding: 4px 10px; color: var(--text); background: var(--panel2);
-  border: 1px solid var(--line); border-radius: 3px; font-weight: 500; }
-#back { text-decoration: none; }
-#back:hover, button:hover:not(:disabled) { background: var(--hover); }
-button.main { color: #fff; background: var(--go); border-color: var(--go); font-weight: 600; }
-button.main:hover:not(:disabled) { background: var(--go2); }
-button.no { color: var(--danger); border-color: var(--danger); }
-:focus-visible { outline: 2px solid var(--sel); outline-offset: 1px; }
-#themes, #languages { display: flex; gap: 0; }
-#themes button, #languages button { padding: 2px 9px; color: var(--soft); font-size: 12.5px;
-  background: none; border-radius: 0; }
-#themes button:first-child, #languages button:first-child { border-radius: 3px 0 0 3px; }
-#themes button:last-child, #languages button:last-child { border-left: 0; border-radius: 0 3px 3px 0; }
-#themes [aria-pressed=true], #languages [aria-pressed=true] { color: var(--sel-text);
-  background: var(--sel-bg); font-weight: 600; }
+/* One line, then the list on the left and what is chosen on the right. Only the whole scrolls. */
+.sa_notice { flex: none; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 14px;
+  padding: 6px 14px; color: var(--dim); font-size: 12.5px; border-bottom: 1px solid var(--edge); }
+#sa_problems { flex: none; padding: 12px 14px; border-bottom: 1px solid var(--edge); }
+#sa_problems:empty, #sa_alert:empty { display: none; }
+.sa_columns { flex: 1 0 auto; display: grid; grid-template-columns: 290px minmax(0, 1fr); }
+.sa_columns > aside { padding: 12px 0; border-right: 1px solid var(--edge); }
+.sa_columns > aside > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.sa_columns > aside > div > *, #sa_search, #sa_found > p { margin: 0 12px; }
+.sa_columns > aside > div > ul, #sa_found, #sa_found > ul { margin: 0; }
+.sa_columns > aside h2 { font-size: 12.5px; color: var(--dim); }
+.sa_columns > aside ul { padding: 0; list-style: none; }
+#sa_approved { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--edge); }
+.sa_content { min-width: 0; padding: 16px 18px; display: grid; gap: 12px; align-content: start;
+  grid-template-columns: minmax(0, 960px); }
+#sa_main, .sa_stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.sa_tight { gap: 6px; }
 
-/* Two panels with a thin gap, like the rest of postflow */
-.columns { flex: 1; width: 100%; grid-template-columns: 19rem minmax(0, 1fr); gap: 3px;
-  max-width: none; margin: 0; padding: 3px; }
-aside, main { padding: 12px; background: var(--card); }
-main > #main, .plain main > * { width: 100%; max-width: 68rem; }
-.plain #build { width: auto; }
-aside > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; align-content: start; }
-#approved { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
-aside h2 { margin-top: 4px; font-size: 12.5px; }
-.item { padding: 6px 10px; border: 0; border-left: 3px solid var(--line); border-radius: 0;
-  background: none; }
-.item:hover:not(:disabled) { background: var(--panel2); }
-.item[aria-current], .item[aria-current]:hover { color: var(--row-text); background: var(--row);
+.sa_item { display: block; width: 100%; margin: 1px 0; padding: 6px 12px 6px 11px; text-align: left;
+  background: none; border: 0; border-left: 3px solid var(--line); border-radius: 0; }
+.sa_item:hover { background: var(--panel2); }
+.sa_item[aria-current], .sa_item[aria-current]:hover { color: var(--row-text); background: var(--row);
   border-left-color: var(--sel); }
-.item[aria-current] .soft { color: inherit; }
-.item .soft, .soft, .note { font-size: 12.5px; }
-.card { padding: 14px; background: var(--bar); }
-.card, .box, .change, .said, pre, textarea, select, input[type=search], input:not([type]),
-.radios label { border-radius: 3px; }
-.box .box { background: var(--card); }
-.asked .quote, .change .sentence, .big, legend { font-size: 14px; }
-.tabs [aria-pressed=true] { color: var(--sel-text); background: var(--sel-bg); }
-#problems { max-width: none; margin: 3px 3px 0; padding: 0; }
+.sa_item[aria-current] .sa_soft { color: inherit; }
+.sa_item .sa_text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere; }
+.sa_item .sa_text strong { font-weight: 600; }
+.sa_item .sa_soft { display: block; }
+.sa_item .sa_flag { color: var(--demo-text); font-weight: 600; }
 
-body.plain { max-width: none; margin: 0; padding: 0; }
-.plain main { flex: 1; margin: 3px; padding: 22px 24px; }
+.sa_soft, .sa_note { font-size: 12.5px; }
+.sa_soft { color: var(--dim); }
+.sa_row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sa_end { margin-left: auto; }
+.sa_search { flex-wrap: nowrap; }
+.sa_search input { flex: 1; min-width: 0; font-size: 12.5px; }
+.sa_check { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.sa_tabs [aria-pressed=true] { color: var(--sel-text); background: var(--sel-bg); font-weight: 600; }
+.sa_tool .sa_main { color: #fff; background: var(--go); border-color: var(--go); font-weight: 600; }
+.sa_tool .sa_main:hover:not(:disabled) { background: var(--go2); }
+.sa_tool .sa_no { color: var(--bad); border-color: var(--bad); }
 
-@media (max-width: 50rem) {
-  .columns { grid-template-columns: minmax(0, 1fr); padding: 3px 0; }
-  header .user { margin-left: 0; }
+.sa_card { padding: 12px 14px; background: var(--bar); border: 1px solid var(--line); border-radius: 3px; }
+.sa_box { padding: 9px 12px; border-left: 3px solid; border-radius: 3px; }
+.sa_box ul { margin-top: 4px; }
+.sa_box > button { margin-top: 7px; }
+.sa_tool .sa_box > :is(h2, h3) { color: inherit; }
+.sa_warn { color: var(--demo-text); background: var(--demo); }
+.sa_danger { color: var(--bad); background: var(--sa-danger); }
+.sa_good { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--panel)); }
+.sa_info { border-color: var(--sel); background: var(--sel-bg); }
+.sa_box .sa_box { background: var(--panel); }
+.sa_box.sa_danger p.sa_quote, .sa_box.sa_good p { color: var(--text); }
+.sa_ok { color: var(--ok); font-weight: 600; }
+.sa_flagged { color: var(--demo-text); font-weight: 600; }
+.sa_quote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.sa_big { font-size: 15px; }
+
+.sa_field { display: grid; gap: 5px; }
+.sa_field input { width: 100%; }
+.sa_code { font: 12px/1.5 ui-monospace, Menlo, monospace !important; white-space: pre; overflow: auto; }
+.sa_two { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.sa_choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.sa_choices button { display: grid; text-align: left; }
+.sa_tool legend { color: var(--strong); font-weight: 600; }
+.sa_radios { display: flex; flex-wrap: wrap; gap: 8px; }
+.sa_radios label { flex-wrap: nowrap; gap: 8px; padding: 5px 12px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 3px; }
+.sa_radios label:has(:checked) { border-color: var(--sel); background: var(--sel-bg); }
+
+.sa_place { display: flex; flex-wrap: wrap; gap: 3px 20px; }
+.sa_place > div { display: flex; gap: 6px; }
+.sa_place dd { font-weight: 600; }
+.sa_compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 14px; }
+.sa_compare > div { display: grid; gap: 8px; align-content: start; }
+.sa_compare > .sa_asked { padding-right: 14px; border-right: 1px solid var(--line); }
+.sa_change { display: grid; gap: 5px; padding: 9px 12px; border: 1px solid var(--line);
+  border-left: 3px solid var(--sel); border-radius: 3px; background: var(--panel); }
+.sa_change.sa_danger { color: var(--text); border-color: var(--bad); background: var(--sa-danger); }
+.sa_sentence { font-weight: 600; overflow-wrap: anywhere; }
+.sa_badge { justify-self: start; padding: 0 7px; font-size: 11.5px; font-weight: 700;
+  color: var(--panel); background: var(--bad); border-radius: 2px; }
+.sa_said { padding: 9px 12px; border: 1px dashed var(--line); border-radius: 3px; }
+.sa_parts { display: grid; gap: 12px; }
+.sa_tool .sa_facts { padding: 0; list-style: none; }
+.sa_version + .sa_version { padding-top: 12px; border-top: 1px solid var(--line); }
+.sa_working { display: flex; align-items: center; gap: 9px; font-weight: 600; }
+.sa_working::before { content: ""; width: 14px; height: 14px; border: 3px solid var(--line);
+  border-top-color: var(--sel); border-radius: 50%; animation: sa_turn 1s linear infinite; }
+@keyframes sa_turn { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .sa_working::before { animation: none; } }
+
+@media (max-width: 900px) {
+  .sa_columns { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .sa_columns > aside { order: 1; border-right: 0; border-top: 1px solid var(--edge); }
+  .sa_compare { grid-template-columns: minmax(0, 1fr); }
+  .sa_compare > .sa_asked { padding: 0 0 12px; border-right: 0; border-bottom: 1px solid var(--line); }
 }

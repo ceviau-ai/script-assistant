@@ -19,7 +19,7 @@ from script_assistant import postflow
 from script_assistant.config import PROJECT_ROOT, ConfigError
 from script_assistant.identity import ASSISTANT, ROLE_COOKIE, TD, signed_user
 from script_assistant.postflow import WINDOW, BadSignature, Gate, make_secret, read_secret, sign
-from script_assistant.server import WEB_DIR, create_server
+from script_assistant.server import SIGNED_PAGES, SIGNED_SCRIPTS, WEB_DIR, create_server
 from tests import test_td
 from tests.fake_postflow import PEOPLE, SECRET, FakePostflow, headers_for
 from tests.test_td import serve
@@ -171,8 +171,7 @@ class ThroughPostflowTest(PostflowCase):
         row = self.app.store.get(json.loads(text)["id"])
         self.assertEqual((row["user_id"], row["user_name"], row["text"]),
                          ("postflow-12", "Jules Hazel", "Renommer la piste vidéo 2"))
-        self.assertIn('<html lang="fr">', self.web.ask("jules", "GET", "/")[2])
-        self.assertIn("Robin Maple", self.web.ask("robin", "GET", "/")[2])
+        self.assertIn('class="sa_tool" lang="fr"', self.web.ask("jules", "GET", "/")[2])
 
     def test_the_browser_cannot_choose(self):
         """Its headers, cookies and addresses change nothing."""
@@ -181,7 +180,7 @@ class ThroughPostflowTest(PostflowCase):
         status, headers, page = self.web.ask("robin", "GET", "/?lang=fr", **{
             "X-Postflow-Role": "td", "X-Postflow-Lang": "fr", "X-Postflow-Admin": "1"})
         self.assertEqual(status, 200)
-        self.assertIn('<html lang="en">', page)
+        self.assertIn('class="sa_tool" lang="en"', page)
         self.assertIsNone(headers["Set-Cookie"])
         sent = self.web.seen[-1]
         self.assertEqual((sent["X-Postflow-Role"], sent["X-Postflow-User"]), ("assistant", "11"))
@@ -190,7 +189,7 @@ class ThroughPostflowTest(PostflowCase):
         path = "/script/"
         page = self.direct("GET", path, headers={
             **headers_for("robin", "GET", path), "Cookie": cookie})
-        self.assertIn('<html lang="en">', page[2])
+        self.assertIn('class="sa_tool" lang="en"', page[2])
         self.assertIsNone(page[1]["Set-Cookie"])
 
     def test_the_role_switch_does_not_exist(self):
@@ -202,11 +201,8 @@ class ThroughPostflowTest(PostflowCase):
             status, _, page = self.web.ask(who, "GET", path)
             self.assertEqual(status, 200)
             found = re.findall(r'(?:href|src|action)="([^"]*)"', page)
-            self.assertGreater(len(found), 3)
-            self.assertEqual(found.count("/"), 1)  # the way back to postflow
+            self.assertGreaterEqual(len(found), 2)
             for address in found:
-                if address == "/":
-                    continue
                 with self.subTest(page=path, address=address):
                     self.assertTrue(address.startswith("/script/"))
                     if "?" not in address:
@@ -227,29 +223,51 @@ class ThroughPostflowTest(PostflowCase):
             for line in re.findall(r"location\.href = .*|href: .*", text):
                 self.assertRegex(line, r"BASE|link\.href", path.name)
 
-    def test_the_look_of_postflow(self):
-        """Its colours, the two themes, the two languages and the way back, on every page."""
-        for who, language, back in (("robin", "en", "Back to postflow"),
-                                    ("jules", "fr", "Retour à postflow")):
-            page = self.web.ask(who, "GET", "/")[2]
-            self.assertIn(f'<a id="back" href="/">← {back}</a>', page)
-            self.assertIn(f'data-lang="{language}" lang="{language}"', page)
-            self.assertEqual(re.findall(r'data-lang="(\w+)"[^>]*aria-pressed="true"', page), [language])
-            self.assertEqual(re.findall(r'data-theme="(\w+)"', page), ["light", "dark"])
-        for path in ("/inbox", "/library", "/status"):
-            page = self.web.ask("noa", "GET", path)[2]
-            for part in ('id="back"', 'id="themes"', "/script/postflow.css", "/script/postflow.js"):
-                self.assertIn(part, page, path)
-        self.assertNotIn("<form", page)  # postflow only passes on JSON
-        for name in ("/postflow.css", "/postflow.js"):
-            self.assertEqual(self.web.ask("robin", "GET", name)[0], 200)
+    def test_only_the_content_of_the_page(self):
+        """Postflow has the header, the menu, the language and the colours: nothing of it is here."""
+        for who, path in (("robin", "/"), ("jules", "/"), ("noa", "/inbox"), ("noa", "/library"),
+                          ("noa", "/status")):
+            page = self.web.ask(who, "GET", path)[2]
+            with self.subTest(who=who, path=path):
+                for part in ("<html", "<head", "<body", "<main", "<nav", "<form", "<iframe", "data-theme",
+                             "data-lang=", "style.css", "Back to postflow"):
+                    self.assertNotIn(part, page.replace("&quot;", '"').split("data-labels")[0]
+                                     + page.split("data-base")[1])
+                names = re.findall(r'(?:class|id)="([^"]*)"', page)
+                self.assertGreater(len(names), 3)
+                for name in " ".join(names).split():  # nothing can clash with postflow
+                    self.assertRegex(name, "^sa_")
+                self.assertEqual(page.count("<script"), 1)
 
-    def test_a_name_with_accents(self):
-        name = "é à ü / & <b>"
-        with mock.patch.dict(PEOPLE, {"robin": (11, name, "assistant", "fr")}):
-            status, _, page = self.web.ask("robin", "GET", "/")
-        self.assertEqual(status, 200)
-        self.assertIn("é à ü / &amp; &lt;b&gt;", page)
+    def test_one_script_for_each_page(self):
+        """A module: its names stay inside it. It has the same files as the tool alone."""
+        for path, name in SIGNED_SCRIPTS.items():
+            status, headers, text = self.web.ask("alex", "GET", name)
+            self.assertEqual((status, headers["Content-Type"]), (200, "text/javascript; charset=utf-8"))
+            self.assertIn(f'<script type="module" src="/script{name}"></script>',
+                          self.web.ask("alex", "GET", path)[2])
+            for file in ("postflow.js", *SIGNED_PAGES[path]):
+                self.assertIn((WEB_DIR / file).read_text(encoding="utf-8"), text)
+        for name in ("/app.js", "/style.css", "/postflow.js", "/postflow.html"):
+            self.assertEqual(self.web.ask("alex", "GET", name)[0], 404, name)
+
+    def test_the_styles_stay_in_this_part(self):
+        text = re.sub(r"/\*.*?\*/|@keyframes.*?\n", "", (WEB_DIR / "postflow.css").read_text(
+            encoding="utf-8"), flags=re.S)
+        rules = [rule.strip() for rule in re.findall(r"([^{}]+)\{", text)]
+        self.assertGreater(len(rules), 60)
+        for rule in rules:
+            for one in re.sub(r"\([^()]*\)", "", rule).split(","):
+                if not rule.startswith("@"):
+                    self.assertRegex(one.strip(), r"^[.#]sa_", rule)
+        self.assertNotRegex(text, r"#(?!sa_|fff;)[0-9a-f]{3,6}\b")  # the colours are those of postflow
+
+    def test_the_configuration_link(self):
+        """It is not in the menu of postflow."""
+        link = 'href="/script/status"'
+        for who, path, there in (("noa", "/inbox", 1), ("noa", "/library", 1), ("alex", "/", 1),
+                                 ("robin", "/", 0), ("noa", "/status", 0)):
+            self.assertEqual(self.web.ask(who, "GET", path)[2].count(link), there, (who, path))
 
     def test_the_index_button_answers_in_json(self):
         status, _, text = self.web.ask("noa", "POST", "/index", {})

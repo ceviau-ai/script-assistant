@@ -112,7 +112,7 @@ function reviewPreviews(review, text, asked, warning, locked) {
   if (!first || (review.edited && first.note)) { // this exact code has no preview yet
     const missing = review.script ? el("section.card.row", null,
       el("p", null, el("strong", null, T.no_preview_yet)), again,
-      T.station && !locked ? el("p.soft", null, T.station) : null) : null;
+      NO_RESOLVE && !locked ? el("p.soft", null, NO_RESOLVE) : null) : null;
     return [review.run.busy ? null : missing, first ? card(first, { warning: first.note }) : null];
   }
   const parts = [review.two_places ? el("p.box.warn", null, el("strong", null, review.two_places))

@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Script Assistant</title>
 <link rel="stylesheet" href="$base/style.css">
-$head
 </head>
-<body class="plain" data-base="$base">
-$top
+<body class="plain">
+<nav><a href="$base/status?lang=fr" lang="fr">Français</a> · <a href="$base/status?lang=en" lang="en">English</a></nav>
+<p><a href="$base/">$back</a></p>
+<h1>Script Assistant</h1>
 <p>$intro</p>
 <table>
 <thead><tr><th>$setting</th><th>$state</th><th>$detail</th></tr></thead>
@@ -17,6 +18,6 @@ $rows
 </tbody>
 </table>
 $message
-$bottom
+<form method="post" action="$base/index?lang=$lang"><p><button>$build</button></p></form>
 </body>
 </html>

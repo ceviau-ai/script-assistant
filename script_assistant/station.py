@@ -9,10 +9,11 @@ script again itself.
 - "local": on this computer. Only a person who sits at it can use it: anyone else would start work
   in the project of another person, without seeing it.
 - "none": nowhere. Requests, comments, rejecting and the library still work.
+- "demo": nowhere, and no model either: the demo of postflow, with made-up requests. The pages say it once.
 - "helper": later, on the computer of each person. See part 2 in SPEC.md.
 """
 
-from .config import LOCAL
+from .config import DEMO, LOCAL
 from .preview import TIME_LIMIT, Preview, read_place, run_preview
 from .realrun import RealRun, prepare, real_run, undo_run
 from .realrun import finish_run as finish_real_run
@@ -22,6 +23,8 @@ from .testrun import TestRun, delete_copy, finish_run, test_run
 
 def why_not(config, user):
     """Why this person cannot use Resolve here: a key of the interface text, or nothing."""
+    if config.station == DEMO:
+        return "station_demo"
     if config.station != LOCAL:
         return "station_none"
     return "" if user.local else "station_remote"

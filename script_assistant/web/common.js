@@ -1,19 +1,22 @@
 "use strict";
 // What every page uses. It shows what the server says, and only ever inserts it as text.
 
-const BASE = document.body.dataset.base; // the start of every address, or nothing
-const T = JSON.parse(document.body.dataset.labels);
-const COLON = document.documentElement.lang === "fr" ? " :" : ":";
-const $ = (id) => document.getElementById(id);
+const ROOT = document.querySelector("[data-labels]"); // the body, or this tool's part of postflow's page
+const BASE = ROOT.dataset.base; // the start of every address, or nothing
+const PREFIX = ROOT.dataset.prefix || ""; // of every class and id: with postflow, the page has others
+const T = JSON.parse(ROOT.dataset.labels);
+const COLON = ROOT.closest("[lang]").lang === "fr" ? " :" : ":";
+const $ = (id) => document.getElementById(PREFIX + id);
 
 
-/** el("p.soft", {title: "x"}, "text", otherElement, null) */
+/** el("p.soft", {title: "x"}, "text", otherElement, null). It adds PREFIX to the classes and the id. */
 function el(kind, options, ...children) {
   const [tag, ...classes] = kind.split(".");
   const node = document.createElement(tag);
-  if (classes.length) node.className = classes.join(" ");
+  if (classes.length) node.className = classes.map((name) => PREFIX + name).join(" ");
   for (const [name, value] of Object.entries(options || {})) {
     if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else if (name === "id") node.id = PREFIX + value;
     else if (name in node) node[name] = value;
     else node.setAttribute(name, value);
   }
@@ -53,14 +56,14 @@ function alertUser(message) {
 /** Why a button did nothing, under its row: the top of the page can be out of view. */
 function alertBeside(control, message) {
   clearBeside();
-  const place = control.closest(".row, .choices") || control;
+  const place = control.closest(`.${PREFIX}row, .${PREFIX}choices`) || control;
   const note = el("p.box.danger.beside", { role: "alert" }, message);
   place.after(note);
   note.scrollIntoView({ block: "nearest" });
 }
 
 function clearBeside() {
-  for (const note of document.querySelectorAll(".beside")) note.remove();
+  for (const note of document.querySelectorAll(`.${PREFIX}beside`)) note.remove();
 }
 
 async function checkProblems() {
@@ -153,8 +156,12 @@ function codeBox(source, { show = T.show_code, hide = T.hide_code, note = T.code
   return el("section", null, toggle, block);
 }
 
-/** For a button that needs Resolve: T.station says why this person has none here. */
-const needsResolve = (control) => control && T.station ? el("p.soft", null, T.station) : control;
+/** Why this person has no Resolve here. In a demo, the top of the page says it once. */
+const NO_RESOLVE = T.demo ? "" : T.station;
+
+/** For a button that needs Resolve: without it, the reason. */
+const needsResolve = (control) => control && T.station
+  ? NO_RESOLVE && el("p.soft", null, NO_RESOLVE) : control;
 
 const commentField = () => el("textarea", { rows: 2, maxLength: T.max_text });
 

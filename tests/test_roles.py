@@ -80,13 +80,11 @@ class EveryRoleTest(RolesCase):
             self.assertEqual(self.web.ask(login, "GET", "/style.css")[0], 403)
 
     def test_links(self):
-        """The menu only has what opens."""
-        for login, wanted in (("robin", ["/"]), ("sasha", ["/"]),
-                              ("noa", ["/inbox", "/library", "/status"]),
-                              ("alex", ["/", "/inbox", "/library", "/status"])):
+        """Postflow has the menu. Here, only the configuration, for the people who can open it."""
+        for login, wanted in (("robin", []), ("sasha", []), ("noa", ["/status"]),
+                              ("alex", ["/status"])):
             _, _, page = self.web.ask(login, "GET", "/" if login != "noa" else "/inbox")
-            links = page[page.index('<nav id="pages">'):page.index("</nav>")]
-            self.assertEqual(re.findall(r'href="/script([^"]+)"', links), wanted)
+            self.assertEqual(re.findall(r'<a href="/script([^"]+)"', page), wanted)
             self.assertNotIn('id="role"', page)
 
     def test_reading(self):

@@ -175,8 +175,8 @@ Postflow is the main web UI. The tool still works alone, with nothing changed. T
    - Nobody approves their own request. One setting can allow it, off by default.
    - Before approval, a script can only be previewed, by the person who opens the page. Test runs and real runs: approved scripts only.
 3. One setting for the start of every address.
-4. `station` says where Resolve is: `none`, `local`, or `helper` for part 2. With `local`, only a person whose browser is on the same computer can use Resolve.
-5. The look of postflow: its colors, light and dark, French and English, and a button to go back.
+4. `station` says where Resolve is: `none`, `local`, `demo` for the demo of postflow, or `helper` for part 2. With `local`, only a person whose browser is on the same computer can use Resolve.
+5. The three pages are shown inside postflow, below its header and beside its menu, without a frame: this tool gives the content, postflow the rest.
 6. Care for the server: the model leaves the memory after each script and only starts if there is room, and a checked backup.
 
 ## Part 2: a helper on each computer (not built, do not build it before it is asked for)

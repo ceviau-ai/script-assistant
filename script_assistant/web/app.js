@@ -55,7 +55,7 @@ async function refresh() {
 /** Only draw what changed, so that an answer being typed is not lost. */
 function receive(request) {
   const same = JSON.stringify(request) === JSON.stringify(shown);
-  const waiting = document.querySelector(".working");
+  const waiting = document.querySelector(`.${PREFIX}working`);
   const onlyTime = waiting && shown && shown.id === request.id && request.busy
     && shown.cancelling === request.cancelling;
   shown = request;
@@ -228,7 +228,7 @@ function previewAgain(request, kind = "button") {
 const preview = (request) => previewCard(request.preview, {
   text: request.text,
   again: request.can_preview ? previewAgain(request, "button.end") : null,
-  warning: [request.words_only, request.can_change && !request.sent && T.station].filter(Boolean)
+  warning: [request.words_only, request.can_change && !request.sent && NO_RESOLVE].filter(Boolean)
     .join(" "),
 });
 

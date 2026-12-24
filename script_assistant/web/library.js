@@ -1,7 +1,7 @@
 "use strict";
 // The library of approved scripts. One can be tested on a copy, or run for real if it only adds.
 
-const isTd = document.body.dataset.role === "td";
+const isTd = ROOT.dataset.role === "td";
 let query = "";
 let withdrawn = false;
 const sources = {}; // the code already asked for, by script
@@ -36,7 +36,7 @@ function drawLibraryList(list) {
     $("list").replaceChildren(form, el("div", { id: "found" }));
   }
   $("found").replaceChildren(...[
-    query && !list.by_meaning ? el("p.soft", null, T.search_words) : null,
+    query && !list.by_meaning && !T.demo ? el("p.soft", null, T.search_words) : null,
     items.length ? el("ul", null, items)
       : el("p.soft", null, query ? T.nothing_found : T.library_empty)].filter(Boolean));
 }

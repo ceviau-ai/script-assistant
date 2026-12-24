@@ -13,6 +13,7 @@ from threading import Lock
 from .api_index import INDEX_NAME, index_state, load_index
 from .approved import Approved
 from .clip_question import BIN, TIMELINE, clip_places
+from .config import DEMO
 from .i18n import TEXT
 from .identity import require_asker
 from .jobs import Jobs
@@ -58,6 +59,11 @@ class Assistant:
         if why:
             raise Refusal(PAGE[user.language]["errors"][why])
 
+    def need_writer(self, user):
+        """In a demo there is no model: nothing new is written."""
+        if self.config.station == DEMO:
+            raise Refusal(PAGE[user.language]["errors"]["station_demo"])
+
     def _write(self, user, number):
         self.jobs.add(number, why_not(self.config, user))
 
@@ -66,6 +72,7 @@ class Assistant:
     def create(self, user, values):
         """A new request. With "replaces", it takes the place of one that was not sent."""
         require_asker(user)
+        self.need_writer(user)
         text = self.clean_text(user, values.get("text"), "bad_text", 1)
         replaces = values.get("replaces")
         if replaces is not None:
@@ -91,12 +98,14 @@ class Assistant:
     def try_anyway(self, user, number, values):
         """The words were misunderstood: it is one task, or not an export or a render."""
         status = self._first_status(self._get(user, number)["text"])
+        self.need_writer(user)
         self._move(user, number, [SEVERAL, NOT_POSSIBLE], status, error="")
         if status == QUEUED:
             self._write(user, number)
 
     def answer(self, user, number, values):
         self._get(user, number)
+        self.need_writer(user)
         if values.get("clip") not in (BIN, TIMELINE):
             raise Refusal(PAGE[user.language]["bad_request"], 400)
         self._move(user, number, [QUESTION], QUEUED, clip=values["clip"])
@@ -204,6 +213,8 @@ class Assistant:
     def problems(self, user):
         """What must be fixed before the tool can work, in plain words."""
         found = []
+        if self.config.station == DEMO:  # nothing is missing: scripts are only shown
+            return found
         index = self.current_index()
         state = index_state(self.config, index)
         if state == "missing":

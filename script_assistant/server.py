@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 from .api_docs import DocsError
 from .api_index import create_index, index_state, load_index
 from .assistant import Assistant
-from .config import LOCAL, ConfigError
+from .config import DEMO, LOCAL, ConfigError
 from .i18n import TEXT
 from .identity import (
     ASSISTANT, TD, current_user, remember_language, remember_role, require_td, signed_user,
@@ -42,9 +42,10 @@ PAGES = {  # and their scripts
     "/inbox": ("common.js", "tests.js", "review.js", "inbox.js"),
     "/library": ("common.js", "tests.js", "real.js", "review.js", "library.js"),
 }
-SIGNED_FILES = {**FILES, "/approved.js": "text/javascript", "/postflow.js": "text/javascript",
-                "/postflow.css": "text/css"}  # with postflow
-SIGNED_PAGES = {**PAGES, "/": ("common.js", "tests.js", "real.js", "approved.js", "app.js")}
+SIGNED_PAGES = {**PAGES, "/": ("common.js", "tests.js", "real.js", "approved.js", "app.js"),
+                "/status": ()}  # with postflow: each page has one script, made of these files
+SIGNED_SCRIPTS = {path: f"/postflow{'/requests' if path == '/' else path}.js" for path in SIGNED_PAGES}
+SIGNED_FILES = {"/postflow.css": "text/css"}
 MAX_BODY = 64 * 1024  # bytes
 # The page loads nothing from elsewhere, and no other page can show it in a frame.
 SECURITY = {
@@ -94,91 +95,80 @@ def render_status(config, user, error=""):
         for item, state, value in config_status(config, text)
     )
     labels = {key: escape(value) for key, value in text.items()}
+    if user.signed:
+        return render_signed(config, user, "/status", (
+            f'<div class="sa_content"><h2>{escape(PAGE[lang]["settings"])}</h2>'
+            f'<p>{labels["intro"]}</p><table>\n<thead><tr><th>{labels["setting"]}</th>'
+            f'<th>{labels["state"]}</th><th>{labels["detail"]}</th></tr></thead>\n'
+            f'<tbody>\n{rows}\n</tbody></table><p id="sa_alert" role="alert"></p>'
+            f'<p><button type="button" id="sa_build" data-base="{base}" '
+            f'data-lost="{escape(PAGE[lang]["lost"])}">{labels["build"]}</button></p></div>'))
     page = Template((WEB_DIR / "status.html").read_text(encoding="utf-8"))
     message = f'<p role="alert">{escape(error)}</p>' if error else ""
-    if user.signed:
-        top = (f'<header>{render_back(user)}<h1>Script Assistant</h1>'
-               f'<nav id="pages">{render_links(user, base, "/status")}</nav>{render_user(user)}'
-               f'{render_choices(user)}</header><main>')
-        bottom = (f'<p id="alert" role="alert"></p><p><button type="button" id="build" '
-                  f'data-lost="{escape(PAGE[lang]["lost"])}">{labels["build"]}</button></p></main>')
-    else:
-        top = (f'<nav><a href="{base}/status?lang=fr" lang="fr">Français</a> · '
-               f'<a href="{base}/status?lang=en" lang="en">English</a></nav>\n'
-               f'<p><a href="{base}/">{labels["back"]}</a></p>\n<h1>Script Assistant</h1>')
-        bottom = (f'<form method="post" action="{base}/index?lang={lang}"><p><button>'
-                  f'{labels["build"]}</button></p></form>')
-    return page.substitute(labels, lang=lang, rows=rows, message=message, base=base, top=top,
-                           bottom=bottom, head=render_head(user, base))
+    return page.substitute(labels, lang=lang, rows=rows, message=message, base=base)
 
 
-def render_head(user, base):
-    """With postflow, its colours. Its script is not deferred: the first colours must be right."""
-    return (f'<link rel="stylesheet" href="{base}/postflow.css">\n'
-            f'<script src="{base}/postflow.js"></script>') if user.signed else ""
-
-
-def render_back(user):
-    """To the start page of postflow, which is not under base_address."""
-    return f'<a id="back" href="/">← {escape(PAGE[user.language]["back_to_postflow"])}</a>' \
-        if user.signed else ""
-
-
-def render_choices(user, path=""):
-    """Alone, the two languages, kept in a cookie. With postflow, what its other pages have."""
-    text = PAGE[user.language]
-    if not user.signed:
-        return (f'<nav id="languages">\n'
-                f'    <a href="{path}?lang=fr" lang="fr" title="Français" data-lang="fr">FR</a>\n'
-                f'    <a href="{path}?lang=en" lang="en" title="English" data-lang="en">EN</a>\n'
-                f'  </nav>')
-    languages = "".join(
-        f'<button type="button" data-lang="{code}" lang="{code}" title="{name}" '
-        f'aria-pressed="{str(code == user.language).lower()}">{code.upper()}</button>'
-        for code, name in (("en", "English"), ("fr", "Français")))
-    themes = "".join(f'<button type="button" data-theme="{theme}">{escape(text[theme])}</button>'
-                     for theme in ("light", "dark"))
-    return (f'<div id="themes" role="group" aria-label="{escape(text["theme"])}">{themes}</div>\n'
-            f'  <div id="languages" role="group" aria-label="{escape(text["language"])}">'
-            f'{languages}</div>')
-
-
-def render_links(user, base, here=""):
+def render_links(user, base):
     """Only what this person can open. The server checks it again when they do."""
     text = PAGE[user.language]
-    return "\n    ".join(f'<a href="{base}{path}"{" aria-current=page" if path == here else ""}>'
-        f'{escape(text[label])}</a>' for path, label, shown in (
+    return "\n    ".join(f'<a href="{base}{path}">{escape(text[label])}</a>' for path, label, shown in (
         ("/", "nav_requests", user.asks), ("/inbox", "nav_inbox", user.reviews),
         ("/library", "nav_library", user.edits_library),
         ("/status", "settings", user.edits_library)) if shown)
 
 
 def render_user(user):
-    """The name. Alone, also the switch between the two roles, for development only."""
+    """The name, and the switch between the two roles, for development only."""
     text = PAGE[user.language]
-    if user.signed:
-        return f'<span class="user">{escape(user.name)}</span>'
     options = "".join(f'<option value="{role}"{" selected" if role == user.role else ""}>'
                       f'{escape(text["roles"][role])}</option>' for role in (ASSISTANT, TD))
     return (f'<label class="user" title="{escape(text["role_note"])}">{escape(user.name)} · '
             f'{escape(text["role"])} <select id="role">{options}</select></label>')
 
 
+def page_labels(config, user):
+    """Every word and limit that the scripts of a page use."""
+    text, why = PAGE[user.language], why_not(config, user)
+    return escape(json.dumps({
+        **text, "station": text["errors"][why] if why else "", "demo": config.station == DEMO,
+        "max_text": MAX_TEXT, "max_code": MAX_CODE, "max_name": MAX_NAME,
+        "max_description": MAX_DESCRIPTION}, ensure_ascii=False))
+
+
 def render_page(config, user, path):
-    base, why = config.base_address, why_not(config, user)
-    text = PAGE[user.language]
-    scripts = (SIGNED_PAGES if user.signed else PAGES)[path]
+    base, text = config.base_address, PAGE[user.language]
+    if user.signed:
+        return render_signed(config, user, path, (
+            '<div id="sa_problems" role="status"></div>\n<div class="sa_columns">'
+            '<aside><div id="sa_list"></div>'
+            + ('<div id="sa_approved"></div>' if path == "/" else "")
+            + '</aside>\n<div class="sa_content"><div id="sa_alert" role="alert"></div>'
+              '<div id="sa_main"></div></div></div>'))
     page = Template((WEB_DIR / "page.html").read_text(encoding="utf-8"))
     return page.substitute(
-        lang=user.language, notice=escape(text["notice"]), role=user.role,
-        base=base, head=render_head(user, base), back=render_back(user),
-        choices=render_choices(user, base + path), user=render_user(user), links=render_links(user, base),
-        scripts="\n".join(f'<script src="{base}/{name}" defer></script>' for name in scripts),
-        aside='<aside><div id="list"></div><div id="approved"></div></aside>'
-              if user.signed and path == "/" else '<aside id="list"></aside>',
-        labels=escape(json.dumps({
-            **text, "station": text["errors"][why] if why else "", "max_text": MAX_TEXT, "max_code": MAX_CODE, "max_name": MAX_NAME,
-            "max_description": MAX_DESCRIPTION}, ensure_ascii=False)))
+        lang=user.language, notice=escape(text["notice"]), role=user.role, base=base, here=base + path,
+        user=render_user(user), links=render_links(user, base), labels=page_labels(config, user),
+        scripts="\n".join(f'<script src="{base}/{name}" defer></script>' for name in PAGES[path]))
+
+
+def render_signed(config, user, path, content):
+    """With postflow: only what goes in its page, below its header and beside its menu.
+
+    Every class and id starts with sa_, because that page has its own.
+    """
+    base, text, demo = config.base_address, PAGE[user.language], config.station == DEMO
+    link = f'<a href="{base}/status">{escape(text["settings"])}</a>' \
+        if user.edits_library and not demo and path != "/status" else ""
+    return Template((WEB_DIR / "postflow.html").read_text(encoding="utf-8")).substitute(
+        lang=user.language, role=user.role, base=base, link=link, content=content,
+        notice=escape(text["errors"]["station_demo"] if demo else text["notice"]),
+        labels=page_labels(config, user), script=SIGNED_SCRIPTS[path])
+
+
+def page_script(path):
+    """With postflow: the files of a page as one module, so that no name reaches the rest of the page."""
+    return "\n".join((WEB_DIR / name).read_text(encoding="utf-8")
+                     for name in ("postflow.js", *SIGNED_PAGES[path]))
 
 
 def local_address(host):
@@ -287,6 +277,9 @@ def create_server(config, assistant=Assistant):
                 self.send_body(render_page(config, self.user, url.path))
             elif url.path == "/status":
                 self.send_body(render_status(config, self.user))
+            elif gate and url.path in SIGNED_SCRIPTS.values():
+                page = next(page for page, name in SIGNED_SCRIPTS.items() if name == url.path)
+                self.send_body(page_script(page), kind="text/javascript")
             elif url.path in files:
                 self.send_body((WEB_DIR / url.path[1:]).read_text(encoding="utf-8"),
                                kind=files[url.path])

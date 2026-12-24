@@ -9,7 +9,7 @@ from typing import Optional
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_PATH = PROJECT_ROOT / "config.json"
 LANGUAGES = ("fr", "en")
-NONE, LOCAL, HELPER = "none", "local", "helper"  # where Resolve is: see station.py
+NONE, LOCAL, HELPER, DEMO = "none", "local", "helper", "demo"  # where Resolve is: see station.py
 ALONE, POSTFLOW = "alone", "postflow"  # who says who the user is: see identity.py
 
 
@@ -94,7 +94,9 @@ def load_config(path=CONFIG_PATH):
         raise ConfigError(f"login must be one of: {ALONE}, {POSTFLOW}")
     if raw["station"] == HELPER:
         raise ConfigError('station "helper" is reserved for later. Use "local" or "none".')
-    if raw["station"] not in (NONE, LOCAL):
+    if raw["station"] == DEMO and raw["login"] != POSTFLOW:
+        raise ConfigError('station "demo" is only for the demo of postflow.')
+    if raw["station"] not in (NONE, LOCAL, DEMO):
         raise ConfigError(f"station must be one of: {NONE}, {LOCAL}")
     if not re.fullmatch(r"(/[a-z0-9_-]+)*", raw["base_address"]):
         raise ConfigError('base_address must be empty, or look like "/script", with no / at the end.')

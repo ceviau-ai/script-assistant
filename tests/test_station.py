@@ -47,6 +47,27 @@ class StationCase(RolesCase):
         self.assertEqual(self.asked, [])
 
 
+class DemoTest(StationCase):
+    """The demo of postflow: made-up requests to look at, and one short line on the page."""
+    SETTINGS = {"station": "demo"}
+    WHY = PAGE["en"]["errors"]["station_demo"]
+
+    def test_nothing_new_is_written_or_run(self):
+        status, answer = self.ask("robin", "POST", "/api/requests", {"text": REQUEST})
+        self.assertEqual((status, answer), (409, {"error": self.WHY}))
+        self.assertEqual(self.ask("robin", "GET", "/api/requests")[1], {"requests": []})
+        self.assertEqual(self.ask("noa", "GET", "/api/problems")[1], {"problems": []})
+        self.nothing_reached_resolve()
+
+    def test_the_line_is_said_once(self):
+        for login, path, language in (("robin", "/", "en"), ("jules", "/", "fr"), ("noa", "/inbox", "en"),
+                                      ("noa", "/library", "en")):
+            page = self.web.ask(login, "GET", path)[2]
+            self.assertIn(f'<p>{PAGE[language]["errors"]["station_demo"]}</p></div>', page)
+            self.assertNotIn(f'<p>{PAGE[language]["notice"]}', page)
+            self.assertIn("&quot;demo&quot;: true", page)
+
+
 class NoStationTest(StationCase):
     SETTINGS = {"station": "none"}
 
